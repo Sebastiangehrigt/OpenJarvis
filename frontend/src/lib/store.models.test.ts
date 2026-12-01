@@ -62,3 +62,35 @@ describe('setModels', () => {
     expect(useAppStore.getState().selectedModel).toBe('qwen3.5:4b');
   });
 });
+
+describe('cloud-only server default model', () => {
+  const info = { model: 'gemini-2.5-flash', agent: 'orchestrator', engine: 'multi' };
+
+  it('selects the server default when no local models are listed', async () => {
+    const { useAppStore } = await import('./store');
+
+    useAppStore.getState().setServerInfo(info);
+    useAppStore.getState().setModels([]);
+
+    expect(useAppStore.getState().selectedModel).toBe('gemini-2.5-flash');
+  });
+
+  it('keeps the server default when /v1/models resolves first', async () => {
+    const { useAppStore } = await import('./store');
+
+    useAppStore.getState().setModels([]);
+    useAppStore.getState().setServerInfo(info);
+    useAppStore.getState().setModels([]);
+
+    expect(useAppStore.getState().selectedModel).toBe('gemini-2.5-flash');
+  });
+
+  it('does not override an existing selection', async () => {
+    const { useAppStore } = await import('./store');
+    useAppStore.getState().setModels([model('qwen3.5:4b')]);
+
+    useAppStore.getState().setServerInfo(info);
+
+    expect(useAppStore.getState().selectedModel).toBe('qwen3.5:4b');
+  });
+});

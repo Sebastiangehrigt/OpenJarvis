@@ -754,3 +754,12 @@
   background: var(--color-accent);
   text-decoration: none;
 }
+
+/* iOS Safari zooms the page when focusing a field whose font is < 16px. */
+@media (max-width: 767px) {
+  input,
+  textarea,
+  select {
+    font-size: 16px !important;
+  }
+}
