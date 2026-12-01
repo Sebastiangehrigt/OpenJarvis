@@ -77,10 +77,8 @@ export function SystemPanel() {
 
   return (
     <div
-      className="flex flex-col h-full overflow-y-auto"
+      className="flex flex-col h-full overflow-y-auto fixed inset-0 z-40 w-full md:static md:inset-auto md:z-auto md:w-[280px] md:min-w-[280px]"
       style={{
-        width: 280,
-        minWidth: 280,
         background: 'var(--color-bg)',
         borderLeft: '1px solid var(--color-border)',
       }}

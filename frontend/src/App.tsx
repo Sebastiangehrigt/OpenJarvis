@@ -12,7 +12,7 @@ import { CommandPalette } from './components/CommandPalette';
 import { SetupScreen } from './components/SetupScreen';
 import { Toaster } from './components/ui/sonner';
 import { useAppStore } from './lib/store';
-import { fetchModels, fetchServerInfo, fetchSavings, submitSavings, isTauri } from './lib/api';
+import { apiFetch, fetchModels, fetchServerInfo, fetchSavings, submitSavings, isTauri } from './lib/api';
 import { OptInModal } from './components/OptInModal';
 import { UpdateChecker } from './components/Desktop/UpdateChecker';
 import { track, hashId } from './lib/analytics';
@@ -20,6 +20,16 @@ import { offerAnalyticsChoice } from './lib/analytics-invitation';
 
 export default function App() {
   const [setupDone, setSetupDone] = useState(!isTauri());
+  // False while the server rejects this browser with 401 (API key required
+  // but not entered yet). The analytics dialog cannot save its choice
+  // without access and would cover the API-key banner, so hold it back.
+  const [apiAccess, setApiAccess] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!setupDone) return;
+    apiFetch('/v1/models')
+      .then((r) => setApiAccess(r.status !== 401))
+      .catch(() => setApiAccess(true));
+  }, [setupDone]);
   const handleSetupReady = useCallback(() => {
     setSetupDone(true);
     // Only fire once per install — guard against setup screen re-appearing
@@ -129,11 +139,11 @@ export default function App() {
 
   // Wait for desktop setup before fetching identity or marking the dialog seen.
   useEffect(() => offerAnalyticsChoice({
-    ready: setupDone,
+    ready: setupDone && apiAccess === true,
     sharingModalSeen: optInModalSeen,
     open: () => setOptInModalOpen(true),
     markSharingModalSeen: markOptInModalSeen,
-  }), [setupDone, optInModalSeen, setOptInModalOpen, markOptInModalSeen]);
+  }), [setupDone, apiAccess, optInModalSeen, setOptInModalOpen, markOptInModalSeen]);
 
   // Fire model_changed when the user switches models. First mount is
   // not a "change" — only emit when both prev and current are real and

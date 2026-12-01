@@ -48,6 +48,14 @@ interface ConversationStore {
   activeId: string | null;
 }
 
+function isNarrowViewport(): boolean {
+  try {
+    return window.matchMedia('(max-width: 767px)').matches;
+  } catch {
+    return false;
+  }
+}
+
 function generateId(): string {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 }
@@ -292,8 +300,10 @@ export const useAppStore = create<AppState>((set, get) => {
     settings: loadSettings(),
 
     commandPaletteOpen: false,
-    sidebarOpen: true,
-    systemPanelOpen: true,
+    // Phone-width screens (e.g. iPhone Safari) start with both side panels
+    // closed so the chat gets the full width.
+    sidebarOpen: !isNarrowViewport(),
+    systemPanelOpen: !isNarrowViewport(),
 
     optInEnabled: localStorage.getItem(OPTIN_KEY) === 'true',
     optInDisplayName: localStorage.getItem(OPTIN_NAME_KEY) || '',
@@ -491,18 +501,24 @@ export const useAppStore = create<AppState>((set, get) => {
         // embedder and every chat failed with HTTP 400 "does not support
         // chat". Prefer a real chat model for selection / fallback.
         const chatModels = models.filter((m) => !isEmbedOnlyModel(m.id));
+        // A cloud-only server (e.g. a hosted deployment started with
+        // `--engine cloud --model gemini-…`) lists no local models; its
+        // configured default from /v1/info is then the sensible selection.
+        const serverModel = state.serverInfo?.model || '';
         const preferred =
           (state.settings.defaultModel &&
             chatModels.some((m) => m.id === state.settings.defaultModel) &&
             state.settings.defaultModel) ||
           chatModels[0]?.id ||
           models.find((m) => !isEmbedOnlyModel(m.id))?.id ||
+          serverModel ||
           '';
 
         const currentIsBad =
           !!state.selectedModel && isEmbedOnlyModel(state.selectedModel);
         const currentMissing =
           !!state.selectedModel &&
+          state.selectedModel !== serverModel &&
           !models.some((m) => m.id === state.selectedModel);
 
         if (!state.selectedModel || currentIsBad || currentMissing) {
@@ -517,7 +533,12 @@ export const useAppStore = create<AppState>((set, get) => {
       }),
     setModelsLoading: (loading: boolean) => set({ modelsLoading: loading }),
     setSelectedModel: (model: string) => set({ selectedModel: model }),
-    setServerInfo: (info: ServerInfo | null) => set({ serverInfo: info }),
+    setServerInfo: (info: ServerInfo | null) =>
+      set((state) =>
+        !state.selectedModel && info?.model && !isEmbedOnlyModel(info.model)
+          ? { serverInfo: info, selectedModel: info.model }
+          : { serverInfo: info },
+      ),
     setSavings: (data: SavingsData | null) => set({ savings: data }),
     incrementSavings: (usage: TokenUsage) => {
       const cur = get().savings;

@@ -2,17 +2,23 @@
 
 The repository's `render.yaml` is a minimal Render Blueprint for the
 OpenJarvis API server. It builds `deploy/docker/Dockerfile`, binds the server to
-Render's default web-service port (`10000`), and uses OpenAI's `gpt-4o-mini`
-through the cloud engine.
+Render's default web-service port (`10000`), and uses Google's
+`gemini-2.5-flash` through the cloud engine. The Gemini API has a free tier, so
+the whole setup can run at no cost. The service also serves the web UI, which
+works in mobile browsers — see [iPhone / Safari](iphone.md) for a phone-only
+walkthrough.
 
 ## Create the service
 
 1. Open Render's **New Blueprint Instance** flow and select your OpenJarvis
    fork.
-2. Provide `OPENAI_API_KEY` when Render asks for the Blueprint secret.
+2. Provide `GEMINI_API_KEY` (from <https://aistudio.google.com/apikey>) when
+   Render asks for the Blueprint secret.
 3. Apply the Blueprint and wait for `/health` to become healthy.
 4. Retrieve the generated `OPENJARVIS_API_KEY` from the Render dashboard and
-   send it as `Authorization: Bearer <key>` with API requests.
+   send it as `Authorization: Bearer <key>` with API requests. In a browser,
+   open `https://<service>.onrender.com/#key=<key>` once (the fragment never
+   reaches the server) or paste the key into the banner the UI shows.
 
 The Blueprint pins both the `PORT` environment variable and the server's
 `--port` argument to `10000`. Render's Docker command does not expand `$PORT`,
