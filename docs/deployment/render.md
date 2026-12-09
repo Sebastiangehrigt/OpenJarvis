@@ -3,7 +3,7 @@
 The repository's `render.yaml` is a minimal Render Blueprint for the
 OpenJarvis API server. It builds `deploy/docker/Dockerfile`, binds the server to
 Render's default web-service port (`10000`), and uses Google's
-`gemini-2.5-flash` through the cloud engine. The Gemini API has a free tier, so
+`gemini-3.5-flash-lite` through the cloud engine. The Gemini API has a free tier, so
 the whole setup can run at no cost. The service also serves the web UI, which
 works in mobile browsers — see [iPhone / Safari](iphone.md) for a phone-only
 walkthrough.

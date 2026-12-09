@@ -86,7 +86,7 @@ dann im Vollbild wie eine App (die Oberfläche ist eine PWA).
   dem Server. Einstellungen auf dem Server (z. B. verbundene Datenquellen)
   gehen beim Schlafen/Neustart des Free-Dienstes verloren.
 - **Anderes Modell:** In `render.yaml` die Zeile `dockerCommand` anpassen,
-  z. B. `--model gemini-2.5-flash-lite` (höhere Gratis-Limits) oder einen
+  z. B. `--model gemini-flash-latest` (stärker, niedrigere Gratis-Limits) oder einen
   kostenlosen OpenRouter-Eintrag `--model openrouter/<anbieter>/<modell>:free`
   mit `OPENROUTER_API_KEY` statt `GEMINI_API_KEY`. Render baut nach jedem Push
   automatisch neu.
@@ -104,5 +104,5 @@ dann im Vollbild wie eine App (die Oberfläche ist eine PWA).
 | „Cannot reach OpenJarvis backend“ | Dienst schläft oder baut noch – eine Minute warten, neu laden. |
 | „This server requires an API key.“ bleibt | Falscher `OPENJARVIS_API_KEY` – erneut aus Render kopieren. |
 | `API key not valid` im Chat | `GEMINI_API_KEY` in Render → Environment prüfen. |
-| `429` / `RESOURCE_EXHAUSTED` | Gratis-Tageslimit erreicht – morgen wieder, oder `gemini-2.5-flash-lite` nutzen. |
-| `404 … model not found` | Modellname veraltet – in AI Studio ein aktuelles Flash-Modell nachsehen und `--model` ändern. |
+| `429` / `RESOURCE_EXHAUSTED` | Gratis-Tageslimit erreicht – ab ca. 9 Uhr (Mitternacht Pazifikzeit) geht es wieder. |
+| `404 … no longer available` / `model not found` | Modellname veraltet – Google nennt in der Meldung das Nachfolgemodell; dieses bei `--model` eintragen. Alternativ die Aliase `gemini-flash-lite-latest` / `gemini-flash-latest`. |
