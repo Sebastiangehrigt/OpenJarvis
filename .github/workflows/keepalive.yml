@@ -1,0 +1,27 @@
+# Keeps a hosted OpenJarvis (e.g. Render free web service) awake so its agent
+# scheduler and background tasks keep running, and wakes it if it fell asleep.
+# Free for public repositories. Does nothing until the repository variable
+# OPENJARVIS_URL is set (Settings → Secrets and variables → Actions →
+# Variables), e.g. https://openjarvis-server-xxxx.onrender.com
+name: Keep hosted OpenJarvis awake
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  ping:
+    if: ${{ vars.OPENJARVIS_URL != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Ping /health
+        env:
+          OPENJARVIS_URL: ${{ vars.OPENJARVIS_URL }}
+        run: |
+          # A sleeping free instance needs about a minute to wake up.
+          curl -fsS --retry 3 --retry-delay 20 --max-time 120 \
+            "${OPENJARVIS_URL%/}/health"

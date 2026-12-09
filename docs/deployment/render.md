@@ -12,13 +12,14 @@ walkthrough.
 
 1. Open Render's **New Blueprint Instance** flow and select your OpenJarvis
    fork.
-2. Provide `GEMINI_API_KEY` (from <https://aistudio.google.com/apikey>) when
-   Render asks for the Blueprint secret.
+2. Provide `OPENJARVIS_API_KEY` (your sign-in password), `GEMINI_API_KEY`
+   (from <https://aistudio.google.com/apikey>) and
+   `OPENJARVIS_BACKUP_GITHUB_TOKEN` (fine-grained token, Contents read/write
+   on the backup repository) when Render asks for the Blueprint secrets.
 3. Apply the Blueprint and wait for `/health` to become healthy.
-4. Retrieve the generated `OPENJARVIS_API_KEY` from the Render dashboard and
-   send it as `Authorization: Bearer <key>` with API requests. In a browser,
-   open `https://<service>.onrender.com/#key=<key>` once (the fragment never
-   reaches the server) or paste the key into the banner the UI shows.
+4. Sign in to the web UI with the password you entered as
+   `OPENJARVIS_API_KEY`; API clients send it as `Authorization: Bearer <key>`.
+   Ten wrong attempts from one client lock it out for 15 minutes.
 
 The Blueprint pins both the `PORT` environment variable and the server's
 `--port` argument to `10000`. Render's Docker command does not expand `$PORT`,
@@ -41,7 +42,14 @@ and replace the secret in your own Blueprint.
     down after periods without inbound traffic and are not suitable for
     production or durable personal-assistant state.
 
-For durable state, upgrade the service to a paid instance and attach a
+The Blueprint works around this for free: `OPENJARVIS_BACKUP_*` stores an
+encrypted snapshot of the OpenJarvis home in a private GitHub repository every
+10 minutes (when it changed) and on shutdown, and restores it at start-up
+(`src/openjarvis/server/persistence.py`). Changes since the last snapshot can
+still be lost after a hard crash. `OPENJARVIS_KEEPALIVE` keeps the instance
+awake so scheduled agents run, and `OPENJARVIS_BUDGET_*` caps every model call.
+
+Alternatively, for durable state, upgrade the service to a paid instance and attach a
 persistent disk at `/home/openjarvis/.openjarvis`, or configure the relevant
 feature to use an external managed datastore. Only data below a persistent
 disk's mount path survives a restart; attaching a disk elsewhere does not

@@ -57,6 +57,8 @@ class MemoryIndexRequest(BaseModel):
 class BudgetLimitsRequest(BaseModel):
     max_tokens_per_day: Optional[int] = None
     max_requests_per_hour: Optional[int] = None
+    max_requests_per_day: Optional[int] = None
+    max_cost_usd_per_month: Optional[float] = None
 
 
 class FeedbackScoreRequest(BaseModel):
@@ -642,15 +644,32 @@ _budget_usage: Dict[str, int] = {
 }
 
 
+def _budget_ledger(request: Request):
+    from openjarvis.server.budget import find_ledger
+
+    return find_ledger(getattr(request.app.state, "engine", None))
+
+
 @budget_router.get("")
 async def get_budget(request: Request):
-    """Get current budget usage and limits."""
-    return {"limits": _budget_limits, "usage": _budget_usage}
+    """Get current budget usage and limits.
+
+    When the server runs with ``OPENJARVIS_BUDGET_*`` limits, these are the
+    enforced limits and the persisted usage counters (UTC periods).
+    """
+    ledger = _budget_ledger(request)
+    if ledger is not None:
+        return ledger.status()
+    return {"enabled": False, "limits": _budget_limits, "usage": _budget_usage}
 
 
 @budget_router.put("/limits")
 async def set_budget_limits(req: BudgetLimitsRequest, request: Request):
-    """Update budget limits."""
+    """Update budget limits (persisted and enforced when the guard is active)."""
+    ledger = _budget_ledger(request)
+    if ledger is not None:
+        updates = req.model_dump(exclude_unset=True)
+        return {"status": "updated", "limits": ledger.set_limits(updates)}
     if req.max_tokens_per_day is not None:
         _budget_limits["max_tokens_per_day"] = req.max_tokens_per_day
     if req.max_requests_per_hour is not None:

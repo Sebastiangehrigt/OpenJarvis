@@ -318,6 +318,19 @@ def create_app(
     # AuthMiddleware never sees WS upgrade requests). Empty = auth disabled.
     app.state.api_key = api_key
 
+    # A reached budget limit is a client-visible quota condition, not a
+    # server crash: answer 429 with the explanation instead of a bare 500.
+    from fastapi.responses import JSONResponse as _BudgetJSON
+
+    from openjarvis.server.budget import BudgetExceededError
+
+    @app.exception_handler(BudgetExceededError)
+    async def _budget_exceeded(_request, exc):  # noqa: ANN001
+        return _BudgetJSON(
+            status_code=429,
+            content={"error": {"message": str(exc), "type": "budget_exceeded"}},
+        )
+
     @app.on_event("shutdown")
     async def _shutdown_managed_runtime() -> None:
         # Quiesce every producer before touching the shared MCP pool. Route

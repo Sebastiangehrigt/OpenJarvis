@@ -6,6 +6,8 @@ import base64
 import logging
 import os
 import secrets
+import threading
+import time
 
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
@@ -34,9 +36,51 @@ class AuthMiddleware(BaseHTTPMiddleware):
     per-channel signature verification instead.
     """
 
+    # Brute-force protection: after this many wrong keys from one client
+    # within the window, that client is refused (429) until the window passes.
+    MAX_FAILURES = 10
+    FAILURE_WINDOW_SECONDS = 15 * 60
+
     def __init__(self, app, api_key: str = "") -> None:  # noqa: ANN001
         super().__init__(app)
         self._api_key = api_key or os.environ.get("OPENJARVIS_API_KEY", "")
+        self._failures: dict[str, list[float]] = {}
+        self._failures_lock = threading.Lock()
+        # Behind a reverse proxy (Render, Fly, …) every request arrives from
+        # the proxy's address; the client is the last X-Forwarded-For hop,
+        # which the trusted proxy appends. Opt-in, since a client can forge
+        # the header when nothing in front of the server rewrites it.
+        self._trust_forwarded = os.environ.get(
+            "OPENJARVIS_TRUST_PROXY_HEADERS", ""
+        ).strip().lower() in ("1", "true", "yes")
+
+    def _client_key(self, request: Request) -> str:
+        if self._trust_forwarded:
+            forwarded = request.headers.get("x-forwarded-for", "")
+            hops = [h.strip() for h in forwarded.split(",") if h.strip()]
+            if hops:
+                return hops[-1]
+        return request.client.host if request.client else "unknown"
+
+    def _locked_out(self, client: str, now: float) -> bool:
+        with self._failures_lock:
+            recent = [
+                t
+                for t in self._failures.get(client, [])
+                if now - t < self.FAILURE_WINDOW_SECONDS
+            ]
+            if recent:
+                self._failures[client] = recent
+            else:
+                self._failures.pop(client, None)
+            return len(recent) >= self.MAX_FAILURES
+
+    def _record_failure(self, client: str, now: float) -> None:
+        with self._failures_lock:
+            self._failures.setdefault(client, []).append(now)
+            if len(self._failures) > 10_000:  # bound memory under a spray
+                oldest = min(self._failures, key=lambda k: self._failures[k][-1])
+                self._failures.pop(oldest, None)
 
     async def dispatch(self, request: Request, call_next):  # noqa: ANN001
         # Browser CORS preflights never carry Authorization, and rejecting
@@ -47,8 +91,17 @@ class AuthMiddleware(BaseHTTPMiddleware):
         if self._is_cors_preflight(request):
             return await call_next(request)
         if self._api_key and self._requires_auth(request.url.path):
+            now = time.monotonic()
+            client = self._client_key(request)
+            if self._locked_out(client, now):
+                return JSONResponse(
+                    {"detail": "Too many failed sign-in attempts. Try again later."},
+                    status_code=429,
+                    headers={"Retry-After": str(self.FAILURE_WINDOW_SECONDS)},
+                )
             auth = request.headers.get("Authorization", "")
             if not auth:
+                # Not a guess (e.g. a signed-out page loading): not counted.
                 return JSONResponse(
                     {"detail": "Missing Authorization header"},
                     status_code=401,
@@ -56,6 +109,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
             scheme, _, token = auth.partition(" ")
             # Constant-time comparison to avoid leaking the key via timing.
             if scheme.lower() != "bearer" or not _api_keys_match(token, self._api_key):
+                self._record_failure(client, now)
                 return JSONResponse(
                     {"detail": "Invalid API key"},
                     status_code=401,

@@ -121,13 +121,11 @@ def test_render_does_not_advertise_an_unconsumed_cors_variable() -> None:
     assert "OPENJARVIS_CORS_ORIGINS" not in _env_vars(_service())
 
 
-def test_render_public_bind_generates_an_api_key() -> None:
+def test_render_public_bind_requires_a_user_chosen_password() -> None:
     env = _env_vars(_service())
 
-    assert env["OPENJARVIS_API_KEY"] == {
-        "key": "OPENJARVIS_API_KEY",
-        "generateValue": True,
-    }
+    # The API key doubles as the web-app password, so the operator sets it.
+    assert env["OPENJARVIS_API_KEY"] == {"key": "OPENJARVIS_API_KEY", "sync": False}
 
 
 def test_render_contract_requires_one_supported_cloud_provider() -> None:
@@ -138,10 +136,11 @@ def test_render_contract_requires_one_supported_cloud_provider() -> None:
     assert service["dockerfilePath"] == "./deploy/docker/Dockerfile"
     assert service["healthCheckPath"] == "/health"
     assert env["GEMINI_API_KEY"] == {"key": "GEMINI_API_KEY", "sync": False}
-    # Every sync:false entry is mandatory during initial Blueprint creation.
+    # Every sync:false entry is mandatory during initial Blueprint creation:
+    # the password, one model provider and the backup token — nothing else.
     assert [
         item["key"] for item in service["envVars"] if item.get("sync") is False
-    ] == ["GEMINI_API_KEY"]
+    ] == ["OPENJARVIS_API_KEY", "GEMINI_API_KEY", "OPENJARVIS_BACKUP_GITHUB_TOKEN"]
 
 
 def test_render_free_tier_ephemeral_storage_is_explicitly_documented() -> None:
@@ -163,3 +162,31 @@ def test_render_image_installs_the_gemini_client() -> None:
     # every chat request fails with "Google client not available".
     dockerfile = DOCKERFILE.read_text(encoding="utf-8")
     assert "--extra inference-google" in dockerfile
+
+
+def test_render_enables_backups_keepalive_and_budget() -> None:
+    env = _env_vars(_service())
+
+    assert env["OPENJARVIS_BACKUP_KEY"] == {
+        "key": "OPENJARVIS_BACKUP_KEY",
+        "generateValue": True,
+    }
+    assert "/" in env["OPENJARVIS_BACKUP_GITHUB_REPO"]["value"]
+    assert env["OPENJARVIS_KEEPALIVE"]["value"] == "1"
+    # Render free instances sleep after 15 idle minutes.
+    assert float(env["OPENJARVIS_KEEPALIVE_MINUTES"]["value"]) < 15
+    assert env["OPENJARVIS_TRUST_PROXY_HEADERS"]["value"] == "1"
+    budget = [k for k in env if k.startswith("OPENJARVIS_BUDGET_")]
+    assert budget, "cost control must be on for the hosted deployment"
+
+
+def test_render_only_sets_variables_the_code_reads() -> None:
+    """Catch typos: every OPENJARVIS_* name must appear in the source tree."""
+    root = RENDER_BLUEPRINT.parent / "src" / "openjarvis"
+    source = "\n".join(path.read_text(encoding="utf-8") for path in root.rglob("*.py"))
+    for key in _env_vars(_service()):
+        if key.startswith("OPENJARVIS_BUDGET_"):
+            # Built from LIMIT_KEYS: OPENJARVIS_BUDGET_ + key.upper()
+            assert key[len("OPENJARVIS_BUDGET_") :].lower() in source, key
+        elif key.startswith("OPENJARVIS_"):
+            assert key in source, key

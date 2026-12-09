@@ -141,3 +141,39 @@ class TestApiDocsAreGated:
         app = _make_app("oj_sk_test123")
         with TestClient(app) as c:
             assert c.get("/health").status_code == 200
+
+
+class TestBruteForceLockout:
+    def test_wrong_keys_lock_out_that_client(self):
+        client = TestClient(_make_app("oj_sk_test123"))
+        bad = {"Authorization": "Bearer wrong"}
+        for _ in range(AuthMiddleware.MAX_FAILURES):
+            assert client.get("/v1/models", headers=bad).status_code == 401
+        locked = client.get(
+            "/v1/models", headers={"Authorization": "Bearer oj_sk_test123"}
+        )
+        assert locked.status_code == 429
+        assert "Retry-After" in locked.headers
+        # Health checks stay reachable for the platform.
+        assert client.get("/health").status_code == 200
+
+    def test_missing_header_is_not_counted(self):
+        client = TestClient(_make_app("oj_sk_test123"))
+        for _ in range(AuthMiddleware.MAX_FAILURES + 5):
+            assert client.get("/v1/models").status_code == 401
+        ok = client.get("/v1/models", headers={"Authorization": "Bearer oj_sk_test123"})
+        assert ok.status_code == 200
+
+    def test_forwarded_client_is_used_only_when_trusted(self, monkeypatch):
+        monkeypatch.setenv("OPENJARVIS_TRUST_PROXY_HEADERS", "1")
+        client = TestClient(_make_app("oj_sk_test123"))
+        attacker = {"Authorization": "Bearer wrong", "X-Forwarded-For": "1.1.1.1"}
+        for _ in range(AuthMiddleware.MAX_FAILURES):
+            client.get("/v1/models", headers=attacker)
+        owner = {
+            "Authorization": "Bearer oj_sk_test123",
+            "X-Forwarded-For": "2.2.2.2",
+        }
+        assert client.get("/v1/models", headers=owner).status_code == 200
+        attacker["Authorization"] = "Bearer oj_sk_test123"
+        assert client.get("/v1/models", headers=attacker).status_code == 429

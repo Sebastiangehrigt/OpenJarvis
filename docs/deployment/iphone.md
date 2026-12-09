@@ -1,108 +1,251 @@
-# OpenJarvis nur mit dem iPhone nutzen (Safari)
+# OpenJarvis nur mit dem iPhone nutzen (Render + Safari-App)
 
-Diese Anleitung bringt OpenJarvis ohne eigenen Computer auf dein iPhone:
-Der Server läuft kostenlos bei [Render](https://render.com/free), das Sprachmodell
-kommt aus dem kostenlosen Kontingent der Google-Gemini-API, und du chattest in
-Safari – auf Wunsch als App-Symbol auf dem Homescreen.
+Diese Anleitung bringt OpenJarvis ohne eigenen Computer auf dein iPhone. Den
+Server betreibt [Render](https://render.com/free) kostenlos, das Sprachmodell
+kommt aus dem kostenlosen Kontingent der Google-Gemini-API, und deine Daten
+liegen verschlüsselt in einem privaten GitHub-Repository. Auf dem iPhone
+startest du OpenJarvis wie eine App vom Home-Bildschirm.
 
-Alles lässt sich in Safari auf dem iPhone erledigen. Kosten: 0 €.
+Alle Schritte gehen in Safari auf dem iPhone. Kosten: 0 €, solange du nichts
+Kostenpflichtiges buchst (siehe [Kosten](#kosten-und-grenzen)).
 
 ```
-iPhone (Safari / Homescreen-App)
-        │  HTTPS + OPENJARVIS_API_KEY
+iPhone (Home-Bildschirm-App, Passwort-Anmeldung)
+        │  HTTPS
         ▼
-Render Free Web Service  ──  OpenJarvis-Server + Web-Oberfläche (Docker)
-        │  GEMINI_API_KEY
-        ▼
-Google Gemini API (Free Tier)
+Render Free Web Service ── OpenJarvis-Server, Web-App, Agenten + Zeitpläne
+        │                       │                         │
+        │ GEMINI_API_KEY        │ verschlüsselte Backups  │ hält sich selbst wach
+        ▼                       ▼                         ▼
+Google Gemini (Free Tier)   privates GitHub-Repo      /health alle 10 Min.
 ```
+
+## Was der Server kann
+
+| Funktion | Wie sie umgesetzt ist |
+|---|---|
+| Eigenes App-Symbol | Web-App-Manifest mit OpenJarvis-Symbol; „Zum Home-Bildschirm“ in Safari |
+| Anmeldung mit Passwort | Anmeldeseite in der App; Passwort = `OPENJARVIS_API_KEY`. Nach 10 falschen Versuchen ist das Gerät 15 Minuten gesperrt |
+| Agenten und Hintergrundaufgaben | laufen auf dem Server, auch wenn dein iPhone aus ist |
+| Zeitgesteuerte Aufgaben | Agenten mit Zeitplan (Intervall oder Cron), Zeitzone Europe/Berlin |
+| Dauerhafte Speicherung | Alle 10 Minuten (bei Änderungen) und beim Herunterfahren ein verschlüsselter Snapshot ins private Repo; beim Start wird der neueste Snapshot geladen |
+| Automatischer Neustart | Render startet den Container neu, wenn er abstürzt oder `/health` fehlschlägt (auch wenn der Zeitplaner ausfällt) |
+| Kostenkontrolle | Jede Modell-Anfrage (Chat, Agenten, Zeitpläne) läuft durch ein Budget: 60/Stunde, 400/Tag, 1 Mio. Tokens/Tag, 5 $/Monat geschätzt. Darüber antwortet der Server mit „Budget überschritten“ statt das Modell aufzurufen |
+| Wach bleiben | Der Server ruft sich alle 10 Minuten selbst auf, damit Render ihn nicht schlafen legt |
 
 ## Was du brauchst
 
 | Konto | Wofür | Kosten |
 |---|---|---|
-| GitHub (hast du schon) | Dein Fork mit diesem Code | kostenlos |
-| [Google AI Studio](https://aistudio.google.com/apikey) | Gemini-API-Schlüssel | kostenloses Kontingent, keine Kreditkarte |
-| [Render](https://dashboard.render.com/register) | Hosting des Servers | Free-Plan, laut Render keine Kreditkarte nötig |
+| GitHub (hast du schon) | Dein Fork `Sebastiangehrigt/OpenJarvis` und das private Daten-Repo `Sebastiangehrigt/openjarvis-data` (ist schon angelegt) | kostenlos |
+| [Google AI Studio](https://aistudio.google.com/apikey) | Gemini-API-Schlüssel | kostenloses Kontingent |
+| [Render](https://dashboard.render.com/register) | Hosting | Free-Plan |
 
-!!! warning "Keine Rechnungen auslösen"
-    - Im Google AI Studio **kein Rechnungskonto (Billing) verknüpfen** – dann
-      bleibt der Schlüssel im kostenlosen Kontingent. Wird das Tageslimit
-      erreicht, kommt eine Fehlermeldung statt einer Rechnung.
-    - Bei Render den Plan **Free** lassen und keine Disk hinzufügen.
+Plane etwa 20 Minuten ein. Halte eine Notizen-App oder deinen Passwort-Manager
+bereit: Du sammelst unterwegs drei Geheimnisse.
 
-## Schritt 1 – Gemini-Schlüssel holen (2 Minuten)
+## Schritt 1: Gemini-Schlüssel erstellen
 
-1. In Safari <https://aistudio.google.com/apikey> öffnen und mit einem
-   Google-Konto anmelden.
-2. **Create API key** tippen und den Schlüssel kopieren (in die Zwischenablage
-   oder in die Notizen-App).
+1. In Safari [aistudio.google.com/apikey](https://aistudio.google.com/apikey)
+   öffnen und mit deinem Google-Konto anmelden.
+2. Hast du schon einmal einen Schlüssel in einen Chat oder eine Nachricht
+   kopiert, lösche ihn hier (Papierkorb-Symbol) und erstelle einen neuen.
+3. **Create API key** tippen (falls gefragt: neues Projekt anlegen lassen).
+4. Den Schlüssel kopieren und in deinem Passwort-Manager als
+   „OpenJarvis Gemini“ speichern.
 
-## Schritt 2 – Server bei Render starten (ca. 15–25 Minuten Build)
+!!! warning "Kein Billing verknüpfen"
+    Verknüpfe in AI Studio **kein Rechnungskonto (Billing)**. Dann bleibt der
+    Schlüssel im kostenlosen Kontingent: Ist das Limit erreicht, kommt eine
+    Fehlermeldung, aber keine Rechnung.
 
-1. In Safari <https://dashboard.render.com> öffnen und mit **GitHub** anmelden.
-   Render den Zugriff auf dein Repository `OpenJarvis` erlauben.
-2. **New → Blueprint** wählen und dein Repository auswählen.
-   - Branch: den Branch mit diesen Änderungen (nach dem Merge `main`).
-   - Render liest automatisch die Datei `render.yaml`.
-3. Render fragt nach `GEMINI_API_KEY` → den Schlüssel aus Schritt 1 einfügen.
-4. **Apply / Deploy Blueprint** tippen. Der erste Build dauert länger (Frontend,
-   Python-Pakete und eine Rust-Erweiterung werden gebaut).
-5. Wenn der Dienst **Live** ist, steht oben die Adresse, z. B.
-   `https://openjarvis-server-xxxx.onrender.com`.
+## Schritt 2: GitHub-Token für die Backups
 
-## Schritt 3 – Zugangsschlüssel abholen
+Der Server braucht einen Schlüssel, der **nur** das Daten-Repo beschreiben darf.
 
-Der Server ist mit einem automatisch erzeugten Schlüssel geschützt, damit
-niemand sonst dein Gemini-Kontingent verbraucht.
+1. In Safari [github.com/settings/personal-access-tokens/new](https://github.com/settings/personal-access-tokens/new)
+   öffnen (oder: Profilbild → **Settings** → ganz unten **Developer settings**
+   → **Personal access tokens** → **Fine-grained tokens** → **Generate new token**).
+2. Ausfüllen:
+   - **Token name:** `openjarvis-backup`
+   - **Expiration:** die längste angebotene Dauer (z. B. 1 Jahr oder
+     „No expiration“). Trage dir das Ablaufdatum in den Kalender ein.
+   - **Repository access:** **Only select repositories** →
+     `Sebastiangehrigt/openjarvis-data`
+   - **Permissions** → **Repository permissions** → **Contents:**
+     **Read and write**. Alles andere bleibt bei „No access“
+     (Metadata: Read-only wird automatisch gesetzt).
+3. **Generate token** tippen, den Token (beginnt mit `github_pat_`)
+   kopieren und als „OpenJarvis Backup-Token“ speichern. GitHub zeigt ihn nur
+   einmal an.
 
-1. Im Render-Dashboard den Dienst `openjarvis-server` → **Environment** öffnen.
-2. Den Wert von `OPENJARVIS_API_KEY` anzeigen und kopieren.
+## Schritt 3: Passwort festlegen
 
-## Schritt 4 – In Safari öffnen
+Überlege dir ein Passwort für die Anmeldung, mindestens 12 Zeichen, am besten
+vom Passwort-Manager erzeugt (z. B. in der Passwörter-App: **+** →
+„Starkes Passwort“). Speichere es als „OpenJarvis Passwort“ mit der Website
+`onrender.com`.
 
-Variante A (am bequemsten): Diese Adresse einmal öffnen – Schlüssel hinten anfügen:
+## Schritt 4: Server bei Render erstellen
 
-```
-https://openjarvis-server-xxxx.onrender.com/#key=DEIN_OPENJARVIS_API_KEY
-```
+1. [dashboard.render.com/register](https://dashboard.render.com/register)
+   öffnen und **mit GitHub** registrieren bzw. anmelden. Wenn Render fragt,
+   welchen Repositories es zugreifen darf: **Only select repositories** →
+   `OpenJarvis` (das Daten-Repo braucht Render nicht).
+2. Direkt [dashboard.render.com/blueprint/new](https://dashboard.render.com/blueprint/new)
+   öffnen (oder **New** → **Blueprint**).
+3. Das Repository `Sebastiangehrigt/OpenJarvis` auswählen → **Connect**.
+4. **Blueprint Name:** `openjarvis`, **Branch:** `main`.
+5. Render zeigt den Dienst `openjarvis-server` (Plan **Free**) und fragt nach
+   drei Werten. Einfügen:
 
-Der Teil nach `#` wird nie an den Server geschickt. Die Web-Oberfläche speichert
-den Schlüssel lokal in Safari und entfernt ihn sofort aus der Adresszeile.
+   | Feld | Wert |
+   |---|---|
+   | `OPENJARVIS_API_KEY` | dein Passwort aus Schritt 3 |
+   | `GEMINI_API_KEY` | der Gemini-Schlüssel aus Schritt 1 |
+   | `OPENJARVIS_BACKUP_GITHUB_TOKEN` | der GitHub-Token aus Schritt 2 |
 
-Variante B: Die Adresse ohne `#key=…` öffnen. Oben erscheint
-„This server requires an API key.“ – Schlüssel einfügen und **Save** tippen.
+6. Prüfen, dass beim Dienst **Free** steht, dann **Deploy Blueprint** tippen.
+   Fragt Render nach einer Kreditkarte, brich ab und melde dich: Der Free-Plan
+   braucht laut Render keine.
+7. Der erste Build dauert etwa 10–20 Minuten. Unter **Dashboard** →
+   `openjarvis-server` → **Events** siehst du den Fortschritt. Fertig ist er,
+   wenn dort **Deploy live** steht.
+8. Oben auf der Seite des Dienstes steht deine Adresse, z. B.
+   `https://openjarvis-server-xxxx.onrender.com`. Speichere sie im
+   Passwort-Manager beim Eintrag „OpenJarvis Passwort“.
 
-## Schritt 5 – Als App auf den Homescreen
+## Schritt 5: Backup-Schlüssel sichern (wichtig)
 
-In Safari auf **Teilen** → **Zum Home-Bildschirm** tippen. OpenJarvis startet
-dann im Vollbild wie eine App (die Oberfläche ist eine PWA).
+Render hat für die Verschlüsselung der Backups einen zufälligen Schlüssel
+erzeugt. Ohne ihn lassen sich die Backups nie wieder öffnen, z. B. wenn du den
+Dienst einmal neu anlegst.
 
-## Gut zu wissen
+1. In Render `openjarvis-server` → **Environment** öffnen.
+2. Bei `OPENJARVIS_BACKUP_KEY` auf das Auge tippen, den Wert kopieren und als
+   „OpenJarvis Backup-Schlüssel“ im Passwort-Manager speichern.
+3. Diesen Wert nie ändern: Neue Backups wären sonst nicht mehr mit den alten
+   kompatibel.
 
-- **Erster Aufruf nach Pause dauert ~1 Minute.** Render legt Free-Dienste nach
-  15 Minuten ohne Anfragen schlafen und weckt sie beim nächsten Aufruf.
-- **Chatverläufe** liegen im Speicher von Safari auf deinem iPhone, nicht auf
-  dem Server. Einstellungen auf dem Server (z. B. verbundene Datenquellen)
-  gehen beim Schlafen/Neustart des Free-Dienstes verloren.
-- **Anderes Modell:** In `render.yaml` die Zeile `dockerCommand` anpassen,
-  z. B. `--model gemini-flash-latest` (stärker, niedrigere Gratis-Limits) oder einen
-  kostenlosen OpenRouter-Eintrag `--model openrouter/<anbieter>/<modell>:free`
-  mit `OPENROUTER_API_KEY` statt `GEMINI_API_KEY`. Render baut nach jedem Push
-  automatisch neu.
-- **Datenschutz:** Anders als im lokalen OpenJarvis-Betrieb gehen deine
-  Nachrichten an Google. Im kostenlosen Gemini-Kontingent darf Google Eingaben
-  laut seinen Bedingungen zur Verbesserung seiner Produkte verwenden – keine
-  sensiblen Daten eingeben.
-- **Sicherheit:** Den `OPENJARVIS_API_KEY` wie ein Passwort behandeln. Bei
-  Verdacht in Render unter **Environment** einen neuen Wert setzen.
+## Schritt 6: Anmelden und als App installieren
+
+1. Die Adresse aus Schritt 4 in Safari öffnen. War der Dienst gerade nicht
+   erreichbar, kann der erste Aufruf etwa eine Minute dauern.
+2. Es erscheint **Sign in to OpenJarvis**. Passwort eingeben (Safari bietet es
+   aus dem Passwort-Manager an) → **Sign in**.
+3. Unten auf **Teilen** (Quadrat mit Pfeil) tippen → **Zum Home-Bildschirm**
+   → **Hinzufügen**. Ist „Als Web-App öffnen“ angeboten, eingeschaltet lassen.
+4. OpenJarvis jetzt über das neue Symbol starten. Die App öffnet sich ohne
+   Safari-Leisten. Falls sie nach dem Passwort fragt, einmal erneut anmelden:
+   Die Home-Bildschirm-App hat einen eigenen Speicher.
+5. Testnachricht schreiben, z. B. „Was kannst du für mich tun?“.
+
+## Schritt 7: Prüfen, dass alles läuft
+
+In der App rechts oben das Panel-Symbol (System) öffnen. Ganz oben im Abschnitt
+**Server** siehst du:
+
+- **Requests / Tokens today**: dein Verbrauch gegenüber dem Budget.
+- **Backup: Active**: Backups funktionieren. Steht dort ein Fehler, prüfe den
+  GitHub-Token (Schritt 2) – vor allem Repository-Auswahl und
+  „Contents: Read and write“.
+
+Nach etwa 10 Minuten erscheint in
+[github.com/Sebastiangehrigt/openjarvis-data/releases](https://github.com/Sebastiangehrigt/openjarvis-data/releases)
+ein Release `openjarvis-backup` mit einer Datei `openjarvis-home-….ojb`. Das
+ist dein verschlüsseltes Backup; es enthält nur Daten, die sich seit dem
+letzten Backup geändert haben, sonst wird nichts hochgeladen.
+
+## Zeitgesteuerte Aufgaben anlegen
+
+1. In der App das Menü (links oben) → **Agents** → **New Agent**.
+2. Vorlage oder eigenen Agenten wählen, Anweisung eingeben (z. B. „Fasse mir
+   jeden Morgen drei Ideen für den Tag zusammen“).
+3. Bei **Schedule** wählen:
+   - **Interval**: alle X Stunden/Minuten,
+   - **Cron**: feste Zeiten, z. B. `0 7 * * *` = täglich 7:00 Uhr
+     (Zeitzone Europe/Berlin).
+4. Speichern. Der Agent läuft ab jetzt auf dem Server – auch wenn dein iPhone
+   aus ist. Ergebnisse und Verlauf siehst du unter **Agents** beim jeweiligen
+   Agenten.
+
+Jede Ausführung zählt zum Budget. Ein Agent alle 10 Minuten verbraucht schon
+144 Anfragen am Tag – wähle Intervalle sparsam.
+
+## Budget ändern
+
+In Render `openjarvis-server` → **Environment** → **Edit**:
+
+| Variable | Standard | Bedeutung |
+|---|---|---|
+| `OPENJARVIS_BUDGET_MAX_REQUESTS_PER_HOUR` | 60 | Modell-Anfragen pro Stunde |
+| `OPENJARVIS_BUDGET_MAX_REQUESTS_PER_DAY` | 400 | Modell-Anfragen pro Tag (UTC) |
+| `OPENJARVIS_BUDGET_MAX_TOKENS_PER_DAY` | 1000000 | Tokens pro Tag |
+| `OPENJARVIS_BUDGET_MAX_COST_USD_PER_MONTH` | 5 | geschätzte Kosten nach Listenpreis; nur für Modelle mit bekanntem Preis |
+
+**Save, rebuild, and deploy** bzw. **Save changes** tippen; Render startet
+den Dienst neu. Der Zähler bleibt erhalten (er steckt im Backup). Solange kein
+Billing bei Google verknüpft ist, entstehen ohnehin keine Kosten; das Budget
+schützt dann vor allem dein Gratis-Kontingent.
+
+## Kosten und Grenzen
+
+- **Render Free:** 512 MB RAM, wenig CPU. 750 kostenlose Instanzstunden pro
+  Monat – ein dauerhaft wacher Dienst braucht etwa 744. **Betreibe keinen
+  zweiten Free-Dienst** in diesem Render-Konto, sonst reichen die Stunden
+  nicht und Render pausiert die Dienste bis Monatsende.
+- **Wachhalten:** Der Server ruft sich alle 10 Minuten selbst auf, damit
+  Render ihn nicht nach 15 Minuten schlafen legt. Schläft er trotzdem ein
+  (z. B. nach einem Neustart durch Render), weckt ihn der nächste Aufruf der
+  App; das dauert etwa eine Minute. Zeitpläne, die in die Schlafphase fallen,
+  laufen erst danach. Zusätzlich kann der optionale GitHub-Workflow unten
+  den Dienst von außen wecken.
+- **Datenstand bei Absturz:** Bei einem harten Absturz gehen höchstens die
+  Änderungen der letzten 10 Minuten verloren. Bei normalen Neustarts und
+  Deploys wird vorher noch ein Backup gespeichert.
+- **Datenschutz:** Im Gratis-Kontingent darf Google deine Eingaben zur
+  Produktverbesserung nutzen. Gib keine sensiblen Daten ein. Die Backups sind
+  mit AES-256 verschlüsselt; GitHub sieht nur verschlüsselte Dateien.
+- **Gemini-Modell:** `gemini-3.5-flash-lite`. Meldet der Chat „model not
+  found“ oder „no longer available“, siehe Fehlerbehebung.
+
+## Optional: Wecken von außen (GitHub Actions)
+
+Der Workflow `.github/workflows/keepalive.yml` ruft alle 10 Minuten
+`/health` deines Dienstes auf und weckt ihn, falls er doch eingeschlafen ist.
+Für ein öffentliches Repository ist das kostenlos. Er tut nichts, solange die
+Variable unten fehlt.
+
+1. [github.com/Sebastiangehrigt/OpenJarvis/settings/variables/actions](https://github.com/Sebastiangehrigt/OpenJarvis/settings/variables/actions)
+   öffnen → **New repository variable**.
+2. Name `OPENJARVIS_URL`, Wert deine Render-Adresse
+   (`https://openjarvis-server-xxxx.onrender.com`) → **Add variable**.
+3. Im Tab **Actions** des Repos, falls angezeigt, **I understand my workflows,
+   go ahead and enable them** tippen. Das schaltet auch die übrigen Workflows
+   des ursprünglichen Projekts ein (Tests usw.); für öffentliche Repos sind
+   sie kostenlos. Einzelne kannst du dort über **…** → **Disable workflow**
+   ausschalten.
+
+GitHub führt zeitgesteuerte Workflows manchmal verspätet aus und schaltet sie
+nach 60 Tagen ohne Commits im Repo ab. Das ist nur eine Absicherung; der
+Selbstaufruf des Servers ist der Hauptmechanismus.
 
 ## Fehlerbehebung
 
-| Meldung | Ursache / Lösung |
+| Problem | Lösung |
 |---|---|
-| „Cannot reach OpenJarvis backend“ | Dienst schläft oder baut noch – eine Minute warten, neu laden. |
-| „This server requires an API key.“ bleibt | Falscher `OPENJARVIS_API_KEY` – erneut aus Render kopieren. |
-| `API key not valid` im Chat | `GEMINI_API_KEY` in Render → Environment prüfen. |
-| `429` / `RESOURCE_EXHAUSTED` | Gratis-Tageslimit erreicht – ab ca. 9 Uhr (Mitternacht Pazifikzeit) geht es wieder. |
-| `404 … no longer available` / `model not found` | Modellname veraltet – Google nennt in der Meldung das Nachfolgemodell; dieses bei `--model` eintragen. Alternativ die Aliase `gemini-flash-lite-latest` / `gemini-flash-latest`. |
+| Build schlägt fehl | Render → `openjarvis-server` → **Events** → fehlgeschlagenen Deploy öffnen und die letzten Log-Zeilen ansehen. **Manual Deploy** → **Deploy latest commit** wiederholt den Build |
+| „Wrong password.“ | Passwort exakt wie in Render unter `OPENJARVIS_API_KEY` eingeben (Groß-/Kleinschreibung) |
+| „Too many wrong attempts“ | 15 Minuten warten |
+| Seite lädt lange | Dienst wacht gerade auf; bis zu einer Minute warten |
+| Antwort „budget exceeded“ | Budget erreicht; bis zur nächsten Stunde/zum nächsten Tag warten oder Limits erhöhen (siehe oben) |
+| „model not found“ / „no longer available“ | In Render **Settings** → **Docker Command** das Modell nach `--model` ersetzen, z. B. durch `gemini-flash-lite-latest`, und speichern |
+| Gemini-Fehler 429 / „quota“ | Gratis-Kontingent von Google aufgebraucht; später erneut versuchen. Dein Limit siehst du in AI Studio |
+| Backup-Fehler im System-Panel | GitHub-Token abgelaufen oder falsch: neuen Token erstellen (Schritt 2) und in Render unter **Environment** bei `OPENJARVIS_BACKUP_GITHUB_TOKEN` ersetzen |
+| Nach Neustart sind Daten weg und das Panel meldet „restore failed“ | Backups sind dann zum Schutz deaktiviert, damit das alte Backup nicht überschrieben wird. Prüfe Token und `OPENJARVIS_BACKUP_KEY` (muss der Wert aus Schritt 5 sein), dann **Manual Deploy** |
+
+## Updates
+
+Render baut den Dienst automatisch neu, sobald sich `main` in deinem Fork
+ändert (`autoDeploy`). Vor jedem Neustart wird ein Backup gespeichert und
+danach wiederhergestellt.
