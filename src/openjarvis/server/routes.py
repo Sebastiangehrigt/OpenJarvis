@@ -1475,6 +1475,12 @@ async def health(request: Request):
     healthy = engine.health()
     if not healthy:
         raise HTTPException(status_code=503, detail="Engine unhealthy")
+    # A dead scheduler thread means schedules and background agents silently
+    # stop. Report it so a platform health check (e.g. Render's) restarts the
+    # service instead of leaving it half-working.
+    scheduler = getattr(request.app.state, "agent_scheduler", None)
+    if scheduler is not None and getattr(scheduler, "is_running", True) is False:
+        raise HTTPException(status_code=503, detail="Agent scheduler stopped")
     return {"status": "ok"}
 
 

@@ -1768,6 +1768,23 @@ class TestHealthEndpoint:
         resp = client.get("/health")
         assert resp.status_code == 503
 
+    def test_dead_scheduler_is_unhealthy(self):
+        scheduler = MagicMock()
+        scheduler.is_running = False
+        app = create_app(
+            _make_engine(),
+            "test-model",
+            config=_test_config(),
+            agent_scheduler=scheduler,
+        )
+        client = TestClient(app)
+        resp = client.get("/health")
+        assert resp.status_code == 503
+        assert "scheduler" in resp.json()["detail"].lower()
+
+        scheduler.is_running = True
+        assert client.get("/health").status_code == 200
+
 
 # ---------------------------------------------------------------------------
 # App creation tests

@@ -229,6 +229,19 @@ def serve(
         )
         sys.exit(1)
 
+    # On hosts with an ephemeral disk (e.g. Render free), bring back the
+    # OpenJarvis home from the newest encrypted snapshot *before* anything
+    # reads config, credentials or opens a database. No-op unless the
+    # OPENJARVIS_BACKUP_* variables are set.
+    from openjarvis.server.persistence import init_from_env as _init_backups
+
+    backup_manager = _init_backups(get_config_dir())
+    if backup_manager is not None:
+        console.print(
+            f"  Backup: [cyan]{backup_manager.status.restore}[/cyan] "
+            f"({backup_manager.status.repo})"
+        )
+
     # Tool credentials saved through the browser UI live in the OpenJarvis
     # credential store. Restore them before engines and tools are constructed
     # so availability checks and tool instances see the same environment.
@@ -348,6 +361,15 @@ def serve(
         engine_name = "multi"
         all_models[engine_name] = engine.list_models()
         merge_discovered_models(engine_name, all_models[engine_name])
+
+    # Enforce OPENJARVIS_BUDGET_* limits on every model call. Wrapping the
+    # final engine covers chat routes, agents and the scheduler alike, since
+    # they all receive this object.
+    from openjarvis.server.budget import wrap_engine_if_configured
+
+    engine = wrap_engine_if_configured(engine, get_config_dir())
+    if engine.__class__.__name__ == "BudgetGuardEngine":
+        console.print("  Budget: [cyan]limits active[/cyan] (GET /v1/budget)")
 
     # Resolve model
     configured_model = (
@@ -733,6 +755,12 @@ def serve(
     from openjarvis.server.auth_middleware import check_bind_safety
 
     check_bind_safety(bind_host, api_key=api_key)
+    if api_key and len(api_key) < 12 and bind_host not in ("127.0.0.1", "::1"):
+        console.print(
+            "[yellow bold]WARNING:[/yellow bold] OPENJARVIS_API_KEY is shorter "
+            "than 12 characters. It is the password for this exposed server; "
+            "use a longer one."
+        )
 
     # Log credential status at startup
     from openjarvis.core.credentials import TOOL_CREDENTIALS, get_credential_status
@@ -825,6 +853,28 @@ def serve(
             "authenticated requests to your instance."
         )
 
+    if backup_manager is not None:
+        # Mounted ahead of the SPA catch-all so /v1/system/backup is not
+        # answered with index.html.
+        from openjarvis.server.backup_routes import mount as _mount_backup
+
+        _mount_backup(app, backup_manager)
+
+    # Free-tier hosts sleep without inbound traffic, which would also stop
+    # the agent scheduler. Opt-in self-ping via OPENJARVIS_KEEPALIVE=1.
+    from openjarvis.server.keepalive import KeepAlive
+
+    keepalive = KeepAlive.from_env()
+    if keepalive is not None:
+        keepalive.start()
+        console.print(f"  Keep-alive: [cyan]{keepalive.url}[/cyan]")
+
     from openjarvis.server.daemon import run_server
 
-    run_server(app, host=bind_host, port=bind_port, log_level="info")
+    try:
+        run_server(app, host=bind_host, port=bind_port, log_level="info")
+    finally:
+        if backup_manager is not None:
+            # Normally already done by the app's shutdown hook (see
+            # backup_routes.mount); covers start-up failures. Idempotent.
+            backup_manager.stop(final_backup=True)

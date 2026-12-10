@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { useAppStore } from '../../lib/store';
 import { getBase, authHeaders } from '../../lib/api';
+import { ServerStatusSection } from './ServerStatusSection';
 
 interface EnergyData {
   total_energy_j?: number;
@@ -85,7 +86,7 @@ export function SystemPanel() {
     >
       {/* Header */}
       <div
-        className="flex items-center justify-between px-4 py-3 shrink-0"
+        className="flex items-center justify-between pl-16 pr-4 md:px-4 py-3 shrink-0"
         style={{ borderBottom: '1px solid var(--color-border)' }}
       >
         <span className="text-xs font-semibold tracking-wide uppercase" style={{ color: 'var(--color-text-secondary)' }}>
@@ -102,6 +103,8 @@ export function SystemPanel() {
       </div>
 
       <div className="flex flex-col gap-4 p-4">
+        <ServerStatusSection />
+
         {/* Session Stats */}
         <section>
           <h4 className="text-[11px] font-medium uppercase tracking-wide mb-2" style={{ color: 'var(--color-text-tertiary)' }}>
