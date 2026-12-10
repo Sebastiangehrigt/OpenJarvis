@@ -38,7 +38,7 @@ services:
     # provider, change `--model` and the secret below, e.g.
     #   --model gpt-4o-mini                                   + OPENAI_API_KEY
     #   --model openrouter/<vendor>/<model>:free              + OPENROUTER_API_KEY
-    dockerCommand: serve --host 0.0.0.0 --port 10000 --engine cloud --model openrouter/nvidia/nemotron-3.5-lightning:free
+    dockerCommand: jarvis serve --host 0.0.0.0 --port 10000 --engine cloud --model openrouter/nvidia/nemotron-3.5-lightning:free
     healthCheckPath: /health
     autoDeploy: true
     envVars:
