@@ -897,7 +897,7 @@ function LaunchWizard({
                 onChange={(e) => setWizard((w) => ({ ...w, model: e.target.value }))}
                 className="w-full px-3 py-2 rounded-lg text-sm"
                 style={{ background: 'var(--color-bg-secondary)', border: '1px solid var(--color-border)', color: 'var(--color-text)' }}
-              >
+              ><option value="openrouter/nvidia/nemotron-3.5-lightning:free">Nemotron Lightning (gratis)</option>
                 {models.map((m) => (
                   <option key={m.id} value={m.id}>
                     {m.id}{m.id === recommendedModel ? ' (recommended)' : ''}
