@@ -38,7 +38,7 @@ services:
     # provider, change `--model` and the secret below, e.g.
     #   --model gpt-4o-mini                                   + OPENAI_API_KEY
     #   --model openrouter/<vendor>/<model>:free              + OPENROUTER_API_KEY
-    dockerCommand: serve --host 0.0.0.0 --port 10000 --engine cloud --model gemini-3.5-flash-lite
+    dockerCommand: serve --host 0.0.0.0 --port 10000 --engine cloud --model openrouter/nvidia/nemotron-3.5-lightning:free
     healthCheckPath: /health
     autoDeploy: true
     envVars:
@@ -68,7 +68,7 @@ services:
       # are operator-supplied secrets; using one provider here keeps the
       # one-click contract deterministic instead of incorrectly requiring a
       # key for every supported cloud provider.
-      - key: GEMINI_API_KEY
+      - key: OPENROUTER_API_KEY
         sync: false
 
       # ---- Durable data (encrypted backups to a private GitHub repo) -----
