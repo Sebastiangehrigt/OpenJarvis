@@ -105,5 +105,16 @@ class BaseChannel(ABC):
         """
         return None
 
+    def resolve_outbound_target(self, target: str) -> Optional[str]:
+        """Map an agent-supplied send target to a native destination id.
+
+        Adapters may support symbolic aliases (e.g. ``telegram:default``) so
+        that real destination ids never have to appear in a model prompt.
+        Returns ``None`` when *target* is an alias that cannot be resolved
+        unambiguously; nothing may be sent then.  The default implementation
+        has no aliases and returns *target* unchanged.
+        """
+        return target
+
 
 __all__ = ["BaseChannel", "ChannelHandler", "ChannelMessage", "ChannelStatus"]

@@ -39,6 +39,11 @@ class TelegramChannel(BaseChannel):
 
     channel_id = "telegram"
 
+    #: Agent-facing alias for "the single chat in ``allowed_chat_ids``".  Lets
+    #: scheduled agents address the owner's chat without the numeric chat id
+    #: ever appearing in a prompt (where the PII filter would redact it).
+    DEFAULT_ALIAS = "telegram:default"
+
     def __init__(
         self,
         bot_token: str = "",
@@ -79,6 +84,20 @@ class TelegramChannel(BaseChannel):
             for cid in (self._allowed_chat_ids or "").split(",")
             if cid.strip()
         )
+
+    def resolve_outbound_target(self, target: str) -> Optional[str]:
+        """Resolve ``telegram:default`` to the configured chat id.
+
+        The alias resolves only when ``allowed_chat_ids`` holds exactly one
+        chat id; with none or several it returns ``None`` (send nothing).
+        Any other target is returned unchanged.
+        """
+        if (target or "").strip() != self.DEFAULT_ALIAS:
+            return target
+        allowed = self.outbound_allowlist()
+        if len(allowed) != 1:
+            return None
+        return next(iter(allowed))
 
     # -- connection lifecycle ---------------------------------------------------
 
@@ -188,6 +207,15 @@ class TelegramChannel(BaseChannel):
             # for backwards compatibility with legacy callers that passed the
             # chat id via ``conversation_id``.
             chat_id = channel or conversation_id
+            if (chat_id or "").strip() == self.DEFAULT_ALIAS:
+                resolved = self.resolve_outbound_target(chat_id)
+                if resolved is None:
+                    logger.warning(
+                        "Cannot send to %s: exactly one allowed chat id is required",
+                        self.DEFAULT_ALIAS,
+                    )
+                    return False
+                chat_id = resolved
             reply_to = conversation_id if (channel and conversation_id) else ""
             chunks = textwrap.wrap(
                 content,
