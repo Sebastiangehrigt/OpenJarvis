@@ -5,7 +5,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, FrozenSet, List, Optional
 
 
 class ChannelStatus(str, Enum):
@@ -93,6 +93,17 @@ class BaseChannel(ABC):
     @abstractmethod
     def on_message(self, handler: ChannelHandler) -> None:
         """Register a callback for incoming messages."""
+
+    def outbound_allowlist(self) -> Optional[FrozenSet[str]]:
+        """Destinations that agent-initiated sends may target.
+
+        ``None`` means the adapter does not restrict agent-initiated sends.
+        A (possibly empty) set means only the listed destination ids may be
+        targeted by the ``channel_send`` tool; an empty set blocks all of
+        them (fail closed).  Direct replies to inbound messages are not
+        affected.
+        """
+        return None
 
 
 __all__ = ["BaseChannel", "ChannelHandler", "ChannelMessage", "ChannelStatus"]

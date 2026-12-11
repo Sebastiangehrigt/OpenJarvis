@@ -65,6 +65,21 @@ class ChannelSendTool(BaseTool):
                 content="Both 'channel' and 'content' are required.",
                 success=False,
             )
+        target = str(target).strip()
+        allowlist_fn = getattr(self._channel, "outbound_allowlist", None)
+        allowed = allowlist_fn() if callable(allowlist_fn) else None
+        if allowed is not None and target not in allowed:
+            return ToolResult(
+                tool_name="channel_send",
+                content=(
+                    f"Refused: recipient {target!r} is not in the channel's "
+                    "allowed recipients."
+                    if allowed
+                    else "Refused: no allowed recipients are configured "
+                    "for this channel."
+                ),
+                success=False,
+            )
         try:
             ok = self._channel.send(
                 target,

@@ -708,6 +708,10 @@ def serve(
                 mcp_tools=managed_mcp_tools,
                 tool_executor=_sched_tool_executor,
                 memory_backend=memory_backend,
+                # Scheduled agent runs resolve their channel_send tool from
+                # system.channel_backend; without this they cannot deliver
+                # to the already-connected channel (e.g. Telegram).
+                channel_backend=channel_bridge,
                 telemetry_store=telem_store,
                 trace_store=_trace_store,
                 session_store=_sched_session_store,
