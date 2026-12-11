@@ -67,6 +67,19 @@ class TelegramChannel(BaseChannel):
         self._async_stop_event: Optional[asyncio.Event] = None
         self._runtime_lock = threading.Lock()
 
+    def outbound_allowlist(self) -> frozenset:
+        """Chat ids that ``channel_send`` may target.
+
+        Only chats listed in ``allowed_chat_ids`` are permitted.  With no
+        allow-list configured the set is empty, so agent-initiated sends are
+        refused (fail closed).
+        """
+        return frozenset(
+            cid.strip()
+            for cid in (self._allowed_chat_ids or "").split(",")
+            if cid.strip()
+        )
+
     # -- connection lifecycle ---------------------------------------------------
 
     def connect(self) -> None:
