@@ -117,9 +117,12 @@ class ChannelSendTool(BaseTool):
                 success=False,
             )
         except Exception as exc:
+            # For aliases the exception text may contain the resolved
+            # destination or transport details; report only the type.
+            detail = type(exc).__name__ if resolved != target else str(exc)
             return ToolResult(
                 tool_name="channel_send",
-                content=f"Send error: {exc}",
+                content=f"Send error: {detail}",
                 success=False,
             )
 

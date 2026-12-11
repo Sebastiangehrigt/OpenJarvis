@@ -194,6 +194,12 @@ class TelegramChannel(BaseChannel):
             logger.warning("Cannot send: no Telegram bot token")
             return False
 
+        # Sends addressed via the alias must not leak the resolved chat id,
+        # the bot token, the request URL or raw API responses into logs, so
+        # their failure paths only report neutral text / the HTTP status.
+        # Other sends (e.g. normal replies) keep their existing diagnostics.
+        via_alias = (channel or conversation_id or "").strip() == self.DEFAULT_ALIAS
+
         try:
             import httpx
 
@@ -247,26 +253,49 @@ class TelegramChannel(BaseChannel):
                     # response body. Retry once as plain text instead of
                     # dropping the message outright (#783).
                     if self._parse_mode and "can't parse entities" in resp.text.lower():
-                        logger.warning(
-                            "Telegram rejected Markdown formatting, "
-                            "retrying as plain text: %s",
-                            resp.text,
-                        )
+                        if via_alias:
+                            logger.warning(
+                                "Telegram rejected Markdown formatting for %s, "
+                                "retrying as plain text",
+                                self.DEFAULT_ALIAS,
+                            )
+                        else:
+                            logger.warning(
+                                "Telegram rejected Markdown formatting, "
+                                "retrying as plain text: %s",
+                                resp.text,
+                            )
                         plain_payload = {
                             k: v for k, v in payload.items() if k != "parse_mode"
                         }
                         resp = httpx.post(url, json=plain_payload, timeout=10.0)
                     if resp.status_code >= 300:
-                        logger.warning(
-                            "Telegram API returned status %d: %s",
-                            resp.status_code,
-                            resp.text,
-                        )
+                        if via_alias:
+                            logger.warning(
+                                "Telegram send to %s failed: HTTP status %d",
+                                self.DEFAULT_ALIAS,
+                                resp.status_code,
+                            )
+                        else:
+                            logger.warning(
+                                "Telegram API returned status %d: %s",
+                                resp.status_code,
+                                resp.text,
+                            )
                         return False
             self._publish_sent(channel, content, conversation_id)
             return True
-        except Exception:
-            logger.debug("Telegram send failed", exc_info=True)
+        except Exception as exc:
+            if via_alias:
+                # No exc_info: transport exceptions carry the request URL
+                # (including the bot token) and payload details.
+                logger.warning(
+                    "Telegram send to %s failed: %s",
+                    self.DEFAULT_ALIAS,
+                    type(exc).__name__,
+                )
+            else:
+                logger.debug("Telegram send failed", exc_info=True)
             return False
 
     def status(self) -> ChannelStatus:

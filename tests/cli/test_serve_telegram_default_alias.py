@@ -251,3 +251,148 @@ def test_tool_result_never_contains_resolved_id(api_posts):
     assert ok.success is True
     assert ALLOWED_CHAT not in ok.content
     assert api_posts[0]["chat_id"] == ALLOWED_CHAT
+
+
+# -- failure paths must not leak id / token / URL / raw response ---------------
+
+DUMMY_TOKEN = "dummy-token"
+FULL_URL = f"https://api.telegram.org/bot{DUMMY_TOKEN}/sendMessage"
+RAW_BODY = (
+    '{"ok":false,"error_code":403,"description":"Forbidden: bot was blocked '
+    f'by the user","chat_id":{ALLOWED_CHAT},"url":"{FULL_URL}"}}'
+)
+FORBIDDEN = (ALLOWED_CHAT, DUMMY_TOKEN, FULL_URL, "api.telegram.org", RAW_BODY)
+
+
+def _assert_nothing_leaked(texts):
+    for text in texts:
+        for secret in FORBIDDEN:
+            assert secret not in text, f"leaked {secret!r} in {text!r}"
+
+
+def _log_texts(caplog):
+    texts = []
+    for rec in caplog.records:
+        texts.append(rec.getMessage())
+        if rec.exc_info:
+            texts.append(logging.Formatter().formatException(rec.exc_info))
+        if rec.exc_text:
+            texts.append(rec.exc_text)
+    return texts
+
+
+def _fake_posts(monkeypatch, responses):
+    """httpx.post replacement replaying *responses* (dict or exception)."""
+    posts = []
+
+    def _post(url, json=None, timeout=None):  # noqa: A002
+        posts.append(json)
+        item = responses[min(len(posts), len(responses)) - 1]
+        if isinstance(item, Exception):
+            raise item
+        return MagicMock(status_code=item["status"], text=item["text"])
+
+    monkeypatch.setattr("httpx.post", _post)
+    return posts
+
+
+def _send_via_alias(caplog):
+    caplog.set_level(logging.DEBUG, logger="openjarvis")
+    channel = _OfflineTelegram(ALLOWED_CHAT)
+    result = ChannelSendTool(channel=channel).execute(
+        channel=ALIAS, content="Testnachricht"
+    )
+    return result
+
+
+def test_alias_http_error_logs_only_status(monkeypatch, caplog):
+    posts = _fake_posts(monkeypatch, [{"status": 403, "text": RAW_BODY}])
+
+    result = _send_via_alias(caplog)
+
+    assert result.success is False
+    assert result.content == f"Failed to send message to {ALIAS}"
+    assert len(posts) == 1 and posts[0]["chat_id"] == ALLOWED_CHAT
+    logs = _log_texts(caplog)
+    assert any("HTTP status 403" in t for t in logs)
+    _assert_nothing_leaked([result.content, *logs])
+
+
+def test_alias_markdown_retry_then_http_error_logs_only_status(monkeypatch, caplog):
+    parse_err = RAW_BODY.replace("Forbidden", "Bad Request: can't parse entities")
+    posts = _fake_posts(
+        monkeypatch,
+        [{"status": 400, "text": parse_err}, {"status": 500, "text": RAW_BODY}],
+    )
+
+    result = _send_via_alias(caplog)
+
+    assert result.success is False
+    assert len(posts) == 2  # retry as plain text still happens
+    assert "parse_mode" not in posts[1]
+    logs = _log_texts(caplog)
+    assert any("HTTP status 500" in t for t in logs)
+    _assert_nothing_leaked([result.content, *logs])
+    assert not any(parse_err in t for t in logs)
+
+
+def test_alias_transport_exception_logs_only_exception_type(monkeypatch, caplog):
+    import httpx
+
+    exc = httpx.ConnectError(
+        f"connection to {FULL_URL} failed for chat_id={ALLOWED_CHAT}: {RAW_BODY}"
+    )
+    _fake_posts(monkeypatch, [exc])
+
+    result = _send_via_alias(caplog)
+
+    assert result.success is False
+    assert result.content == f"Failed to send message to {ALIAS}"
+    logs = _log_texts(caplog)
+    assert any("ConnectError" in t for t in logs)
+    assert not any(rec.exc_info for rec in caplog.records)
+    _assert_nothing_leaked([result.content, *logs])
+
+
+def test_alias_send_exception_tool_result_is_neutral(caplog):
+    class _RaisingTelegram(_OfflineTelegram):
+        def send(self, channel, content, *, conversation_id="", metadata=None):
+            raise RuntimeError(f"boom {FULL_URL} chat_id={ALLOWED_CHAT} {RAW_BODY}")
+
+    result = ChannelSendTool(channel=_RaisingTelegram(ALLOWED_CHAT)).execute(
+        channel=ALIAS, content="Testnachricht"
+    )
+
+    assert result.success is False
+    assert result.content == "Send error: RuntimeError"
+    _assert_nothing_leaked([result.content])
+
+
+def test_alias_failure_in_scheduled_run_with_pii_filter(tmp_path, monkeypatch, caplog):
+    import httpx
+
+    _fake_posts(
+        monkeypatch,
+        [httpx.ConnectError(f"{FULL_URL} chat_id={ALLOWED_CHAT} {RAW_BODY}")],
+    )
+    agent, engine, events = _scheduled_run(
+        tmp_path, monkeypatch, caplog, ALLOWED_CHAT, [_call(ALIAS, "c-alias")]
+    )
+
+    assert agent["total_runs"] == 1
+    results = _tool_results(engine)
+    assert f"Failed to send message to {ALIAS}" in results
+    _assert_nothing_leaked(
+        [str(m.content) for m in engine.all_messages]
+        + [repr(getattr(e, "data", e)) for e in events]
+        + _log_texts(caplog)
+    )
+
+
+def test_non_alias_http_error_logging_is_unchanged(monkeypatch, caplog):
+    """Normal sends keep their existing diagnostics (status + body)."""
+    caplog.set_level(logging.DEBUG, logger="openjarvis")
+    _fake_posts(monkeypatch, [{"status": 403, "text": "Forbidden"}])
+
+    assert _OfflineTelegram("").send(FOREIGN_CHAT, "reply") is False
+    assert any("status 403: Forbidden" in rec.getMessage() for rec in caplog.records)
