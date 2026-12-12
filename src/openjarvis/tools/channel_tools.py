@@ -34,7 +34,11 @@ class ChannelSendTool(BaseTool):
                 "properties": {
                     "channel": {
                         "type": "string",
-                        "description": "Target chat/channel ID to send to.",
+                        "description": (
+                            "Target chat/channel ID to send to. Use "
+                            "'telegram:default' for the configured Telegram "
+                            "chat."
+                        ),
                     },
                     "content": {
                         "type": "string",
@@ -66,9 +70,24 @@ class ChannelSendTool(BaseTool):
                 success=False,
             )
         target = str(target).strip()
+        # Aliases (e.g. ``telegram:default``) are resolved by the channel
+        # adapter.  The resolved id is only used for the allow-list check
+        # below and never echoed in tool results; the adapter receives the
+        # original target and resolves it again itself.
+        resolve_fn = getattr(self._channel, "resolve_outbound_target", None)
+        resolved = resolve_fn(target) if callable(resolve_fn) else target
+        if resolved is None:
+            return ToolResult(
+                tool_name="channel_send",
+                content=(
+                    f"Refused: recipient {target!r} cannot be resolved; it "
+                    "requires exactly one allowed recipient."
+                ),
+                success=False,
+            )
         allowlist_fn = getattr(self._channel, "outbound_allowlist", None)
         allowed = allowlist_fn() if callable(allowlist_fn) else None
-        if allowed is not None and target not in allowed:
+        if allowed is not None and resolved not in allowed:
             return ToolResult(
                 tool_name="channel_send",
                 content=(
@@ -98,9 +117,12 @@ class ChannelSendTool(BaseTool):
                 success=False,
             )
         except Exception as exc:
+            # For aliases the exception text may contain the resolved
+            # destination or transport details; report only the type.
+            detail = type(exc).__name__ if resolved != target else str(exc)
             return ToolResult(
                 tool_name="channel_send",
-                content=f"Send error: {exc}",
+                content=f"Send error: {detail}",
                 success=False,
             )
 

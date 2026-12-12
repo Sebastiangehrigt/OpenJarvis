@@ -74,7 +74,9 @@ def _serve_and_capture_system(tmp_path, monkeypatch, channel):
     return captured["system"], captured["executor"]
 
 
-def _run_scheduled_tick(system, executor, engine, tmp_path):
+def _run_scheduled_tick(
+    system, executor, engine, tmp_path, instruction="Send the test message."
+):
     """Create an interval agent and fire it through the real AgentScheduler."""
     from openjarvis.agents.scheduler import AgentScheduler
     from openjarvis.agents.simple import SimpleAgent
@@ -89,7 +91,7 @@ def _run_scheduled_tick(system, executor, engine, tmp_path):
         agent_type="simple",
         config={
             "model": "test-model",
-            "instruction": "Send the test message.",
+            "instruction": instruction,
             "tools": ["channel_send"],
             "schedule_type": "interval",
             "schedule_value": 3600,
