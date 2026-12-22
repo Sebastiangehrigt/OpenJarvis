@@ -73,8 +73,8 @@ aus dem Backup wiederhergestellt wurde.
 1. **Verpasste Termine:** Läufe, die während einer Ausfallzeit fällig waren, werden nicht nachgeholt; Intervall-Agenten starten nach einem Neustart erst nach einem vollen Intervall.
 2. **Backup-Fenster:** Auf Render gehen bei einem Absturz bis zu 10 Minuten an Änderungen verloren (beim geordneten Herunterfahren wird gesichert).
 3. **Nur ein Prozess:** Läuft ein zweiter Server mit demselben Bot-Token, meldet Telegram 409 Conflict. Pro Bot-Token also nur eine Instanz.
-4. **Kein Alarm aufs iPhone:** Bei Ausfall gibt es noch keine Benachrichtigung; ein externer kostenloser Monitor (z. B. ein GitHub-Actions-Cron auf `/health`, wie `.github/workflows/keepalive.yml`) könnte per Telegram warnen.
-5. **CI läuft nicht:** Seit dem 10.12. startet GitHub Actions keine Workflows mehr (auch nicht für Pull Requests). Unter Settings → Actions prüfen, ob Actions aktiviert sind.
+4. **Kein Alarm aufs iPhone:** Bei Ausfall gibt es noch keine Benachrichtigung. Ein GitHub-Actions-Zeitplan scheidet aus (siehe Lücke 5); geeignet ist ein externer kostenloser Uptime-Monitor mit App- oder E-Mail-Benachrichtigung, der `/health` alle paar Minuten abfragt.
+5. **CI eingeschränkt:** GitHub hat Actions für das Repository wegen der Actions-Nutzung eingeschränkt; seit dem 10.12. laufen keine Workflows (auch nicht für Pull Requests). Hauptursache war der 10-Minuten-Zeitplan von `keepalive.yml`, der nur noch manuell startet. Bis die Einschränkung aufgehoben ist, Änderungen lokal testen.
 
 ## 5. Nächste Erweiterungen (noch nicht umgesetzt)
 
@@ -120,7 +120,7 @@ aus dem Backup wiederhergestellt wurde.
 ## 6. Reihenfolge für einen günstigen 24/7-Betrieb
 
 1. Telegram-Variablen auf Render setzen (sofort, 0 €), Kanalstatus über `/health` prüfen.
-2. GitHub Actions wieder aktivieren (Lücke 5), damit Pull Requests geprüft werden.
-3. Ausfall-Benachrichtigung per GitHub-Actions-Cron (0 €).
+2. Zeitplan von `keepalive.yml` entfernen (Lücke 5) und die Aufhebung der Actions-Einschränkung abwarten bzw. beim GitHub-Support anfragen.
+3. Ausfall-Benachrichtigung über einen externen kostenlosen Uptime-Monitor (0 €).
 4. Bei Bedarf an echter Dauerverfügbarkeit: kleinen VPS mit systemd-Units aus `deploy/systemd/` (ca. 5 €/Monat).
 5. Dann: Tagesbriefing-Agent → Langzeitgedächtnis → Kalender/E-Mail lesend → Freigaben → TikTok-Pipeline lokal.
