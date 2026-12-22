@@ -40,7 +40,9 @@ services:
     #   --model openrouter/<vendor>/<model>:free              + OPENROUTER_API_KEY
     dockerCommand: jarvis serve --host 0.0.0.0 --port 10000 --engine cloud --model openrouter/nvidia/nemotron-3.5-lightning:free
     healthCheckPath: /health
-    autoDeploy: true
+    # Deploy manually (Render dashboard → Manual Deploy). Matches the service
+    # setting, so a Blueprint sync cannot switch automatic deploys back on.
+    autoDeploy: false
     envVars:
       # Force the cloud engine path. The free Render plan has no GPU and the
       # bundled local backends (Ollama/vLLM) cannot run here. The command above
@@ -98,8 +100,9 @@ services:
       # ---- Always-on for agents and schedules ----------------------------
       # Pings this service's own RENDER_EXTERNAL_URL/health so the free
       # instance does not spin down. One always-on free service uses ~744 of
-      # the 750 free instance hours per month. Optional second line of defence
-      # that also wakes a sleeping service: .github/workflows/keepalive.yml.
+      # the 750 free instance hours per month. To wake a service that is
+      # already asleep, run .github/workflows/keepalive.yml manually (it no
+      # longer runs on a schedule) or simply open the app.
       - key: OPENJARVIS_KEEPALIVE
         value: "1"
       - key: OPENJARVIS_KEEPALIVE_MINUTES

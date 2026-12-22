@@ -13,8 +13,9 @@ Environment variables:
                                   ``RENDER_EXTERNAL_URL``
 ``OPENJARVIS_KEEPALIVE_MINUTES``  interval, default 10 (must stay below 15)
 
-The thread cannot wake a service that is already asleep; the optional GitHub
-Actions workflow ``.github/workflows/keepalive.yml`` covers that case.
+The thread cannot wake a service that is already asleep; opening the app or
+running the manual GitHub Actions workflow ``.github/workflows/keepalive.yml``
+does (it no longer runs on a schedule).
 """
 
 from __future__ import annotations
