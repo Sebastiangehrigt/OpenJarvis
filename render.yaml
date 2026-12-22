@@ -26,21 +26,24 @@ services:
     region: frankfurt
     dockerfilePath: ./deploy/docker/Dockerfile
     dockerContext: .
-    # Override the Dockerfile CMD while preserving its `jarvis` entrypoint.
+    # Replaces the Dockerfile CMD. The image has no ENTRYPOINT, so this is the
+    # complete command and must start with `jarvis`.
     # Render's default web-service port is 10000. Pin PORT and the CLI argument
     # to that same value because Docker commands do not interpolate `$PORT`.
     # Pin a cloud model as well as the engine. The repository's default model
     # is local-only, so omitting this would make `jarvis serve` reject the
     # otherwise healthy cloud engine during startup.
     #
-    # The default model is Google Gemini, whose API has a free tier (no credit
-    # card; key from https://aistudio.google.com/apikey). To use another
-    # provider, change `--model` and the secret below, e.g.
+    # The default model is a free OpenRouter model (`:free` suffix, no
+    # charges). To use another provider, change `--model` and the secret
+    # below, e.g.
+    #   --model gemini-3.5-flash-lite                         + GEMINI_API_KEY
     #   --model gpt-4o-mini                                   + OPENAI_API_KEY
-    #   --model openrouter/<vendor>/<model>:free              + OPENROUTER_API_KEY
     dockerCommand: jarvis serve --host 0.0.0.0 --port 10000 --engine cloud --model openrouter/nvidia/nemotron-3.5-lightning:free
     healthCheckPath: /health
-    autoDeploy: true
+    # Deploy manually (Render dashboard → Manual Deploy). Matches the service
+    # setting, so a Blueprint sync cannot switch automatic deploys back on.
+    autoDeploy: false
     envVars:
       # Force the cloud engine path. The free Render plan has no GPU and the
       # bundled local backends (Ollama/vLLM) cannot run here. The command above
@@ -98,8 +101,9 @@ services:
       # ---- Always-on for agents and schedules ----------------------------
       # Pings this service's own RENDER_EXTERNAL_URL/health so the free
       # instance does not spin down. One always-on free service uses ~744 of
-      # the 750 free instance hours per month. Optional second line of defence
-      # that also wakes a sleeping service: .github/workflows/keepalive.yml.
+      # the 750 free instance hours per month. To wake a service that is
+      # already asleep, run .github/workflows/keepalive.yml manually (it no
+      # longer runs on a schedule) or simply open the app.
       - key: OPENJARVIS_KEEPALIVE
         value: "1"
       - key: OPENJARVIS_KEEPALIVE_MINUTES
@@ -118,6 +122,18 @@ services:
         value: "1000000"
       - key: OPENJARVIS_BUDGET_MAX_COST_USD_PER_MONTH
         value: "5"
+
+      # ---- Phone control via Telegram (optional) -------------------------
+      # Lets the bot work even when no config.toml was restored from backup.
+      # Uncomment and set the values in the Render dashboard (never here):
+      #   - key: OPENJARVIS_CHANNEL
+      #     value: telegram
+      #   - key: TELEGRAM_BOT_TOKEN
+      #     sync: false
+      #   - key: OPENJARVIS_TELEGRAM_ALLOWED_CHAT_IDS   # exactly one id enables
+      #     sync: false                                 # the telegram:default alias
+      # A built-in watchdog reconnects the bot if long polling stops
+      # (OPENJARVIS_CHANNEL_WATCHDOG=0 disables it); /health reports "channel".
 
       # Local time for logs and for schedules without their own time zone
       # (POSIX rule for Europe/Berlin; works without the tzdata OS package).

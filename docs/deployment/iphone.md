@@ -209,26 +209,23 @@ schützt dann vor allem dein Gratis-Kontingent.
 - **Gemini-Modell:** `gemini-3.5-flash-lite`. Meldet der Chat „model not
   found“ oder „no longer available“, siehe Fehlerbehebung.
 
-## Optional: Wecken von außen (GitHub Actions)
+## Optional: Manuell wecken (GitHub Actions)
 
-Der Workflow `.github/workflows/keepalive.yml` ruft alle 10 Minuten
-`/health` deines Dienstes auf und weckt ihn, falls er doch eingeschlafen ist.
-Für ein öffentliches Repository ist das kostenlos. Er tut nichts, solange die
-Variable unten fehlt.
+Der Server hält sich selbst wach (`OPENJARVIS_KEEPALIVE`). Ist er doch einmal
+eingeschlafen, reicht es, die App zu öffnen; der erste Aufruf dauert dann
+etwa eine Minute.
 
-1. [github.com/Sebastiangehrigt/OpenJarvis/settings/variables/actions](https://github.com/Sebastiangehrigt/OpenJarvis/settings/variables/actions)
-   öffnen → **New repository variable**.
-2. Name `OPENJARVIS_URL`, Wert deine Render-Adresse
-   (`https://openjarvis-server-xxxx.onrender.com`) → **Add variable**.
-3. Im Tab **Actions** des Repos, falls angezeigt, **I understand my workflows,
-   go ahead and enable them** tippen. Das schaltet auch die übrigen Workflows
-   des ursprünglichen Projekts ein (Tests usw.); für öffentliche Repos sind
-   sie kostenlos. Einzelne kannst du dort über **…** → **Disable workflow**
-   ausschalten.
+Alternativ ruft der Workflow `.github/workflows/keepalive.yml` einmalig
+`/health` auf. Er läuft **nicht mehr automatisch** (der frühere
+10-Minuten-Zeitplan hat zu einer Einschränkung von GitHub Actions für das
+Repository geführt), sondern nur auf Knopfdruck:
 
-GitHub führt zeitgesteuerte Workflows manchmal verspätet aus und schaltet sie
-nach 60 Tagen ohne Commits im Repo ab. Das ist nur eine Absicherung; der
-Selbstaufruf des Servers ist der Hauptmechanismus.
+1. Einmalig die Variable setzen:
+   [github.com/Sebastiangehrigt/OpenJarvis/settings/variables/actions](https://github.com/Sebastiangehrigt/OpenJarvis/settings/variables/actions)
+   → **New repository variable**, Name `OPENJARVIS_URL`, Wert deine
+   Render-Adresse (`https://openjarvis-server-xxxx.onrender.com`).
+2. Zum Wecken: Tab **Actions** → **Wake hosted OpenJarvis (manual)** →
+   **Run workflow**.
 
 ## Fehlerbehebung
 
@@ -246,6 +243,7 @@ Selbstaufruf des Servers ist der Hauptmechanismus.
 
 ## Updates
 
-Render baut den Dienst automatisch neu, sobald sich `main` in deinem Fork
-ändert (`autoDeploy`). Vor jedem Neustart wird ein Backup gespeichert und
-danach wiederhergestellt.
+Automatische Deploys sind aus (`autoDeploy: false`): Änderungen an `main`
+gehen erst live, wenn du im Render-Dashboard **Manual Deploy** →
+**Deploy latest commit** tippst. Vor jedem Neustart wird ein Backup
+gespeichert und danach wiederhergestellt.

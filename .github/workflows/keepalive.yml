@@ -1,13 +1,15 @@
-# Keeps a hosted OpenJarvis (e.g. Render free web service) awake so its agent
-# scheduler and background tasks keep running, and wakes it if it fell asleep.
-# Free for public repositories. Does nothing until the repository variable
-# OPENJARVIS_URL is set (Settings → Secrets and variables → Actions →
-# Variables), e.g. https://openjarvis-server-xxxx.onrender.com
-name: Keep hosted OpenJarvis awake
+# Wakes a hosted OpenJarvis (e.g. Render free web service) by requesting its
+# /health URL. Manual only: start it from the Actions tab ("Run workflow").
+# Does nothing until the repository variable OPENJARVIS_URL is set
+# (Settings → Secrets and variables → Actions → Variables).
+#
+# The former `schedule` trigger (every 10 minutes, ~4,300 runs per month) was
+# removed after GitHub restricted Actions for this repository because of its
+# Actions usage. Keeping the service awake is the server's own job
+# (OPENJARVIS_KEEPALIVE, src/openjarvis/server/keepalive.py).
+name: Wake hosted OpenJarvis (manual)
 
 on:
-  schedule:
-    - cron: "*/10 * * * *"
   workflow_dispatch:
 
 permissions: {}

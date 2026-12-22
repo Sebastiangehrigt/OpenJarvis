@@ -496,9 +496,14 @@ class TelegramChannel(BaseChannel):
             app.add_handler(MessageHandler(filters.TEXT, _handle_msg))
             loop.run_until_complete(self._run_polling_lifecycle(app, async_stop_event))
         except Exception:
-            logger.debug("Telegram poll loop error", exc_info=True)
             if not self._stop_event.is_set():
+                # Visible by default: a dead poller means the bot no longer
+                # receives messages. Tracebacks pass the log redaction filter
+                # (bot token in request URLs is scrubbed).
+                logger.warning("Telegram poll loop stopped", exc_info=True)
                 self._status = ChannelStatus.ERROR
+            else:
+                logger.debug("Telegram poll loop error", exc_info=True)
         finally:
             with self._runtime_lock:
                 self._app = None

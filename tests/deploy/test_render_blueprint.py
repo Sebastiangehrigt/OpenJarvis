@@ -40,7 +40,8 @@ def _docker_json_instruction(name: str) -> list[str]:
 
 
 def _run_fake_jarvis(tmp_path: Path, argv: list[str]) -> list[str]:
-    """Run an argv assembled with Docker's exec-form ENTRYPOINT semantics."""
+    """Run an exec-form argv whose first element is ``jarvis``."""
+    assert argv[0] == "jarvis"
     fake_jarvis = tmp_path / "jarvis"
     fake_jarvis.write_text(
         "#!/bin/sh\nprintf '%s\\0' \"$@\"\n",
@@ -61,12 +62,11 @@ def test_render_selects_cloud_engine_through_the_serve_cli(tmp_path: Path) -> No
     assert "$" not in command
     assert "/bin/sh" not in command
 
-    # Render replaces CMD but preserves the image's exec-form ENTRYPOINT.
-    # Exercise the resulting argv without starting a real server.
-    argv = [*_docker_json_instruction("ENTRYPOINT"), *shlex.split(command)]
-    args = _run_fake_jarvis(tmp_path, argv)
+    # The image has no ENTRYPOINT, so Render's dockerCommand is the complete
+    # exec-form command. Exercise the resulting argv without a real server.
+    args = _run_fake_jarvis(tmp_path, shlex.split(command))
 
-    assert args == [
+    assert args[:7] == [
         "serve",
         "--host",
         "0.0.0.0",
@@ -74,47 +74,32 @@ def test_render_selects_cloud_engine_through_the_serve_cli(tmp_path: Path) -> No
         "10000",
         "--engine",
         "cloud",
-        "--model",
-        "gemini-3.5-flash-lite",
     ]
     parsed = serve.make_context("serve", args[1:])
     assert parsed.params["host"] == "0.0.0.0"
     assert parsed.params["port"] == 10000
     assert parsed.params["engine_key"] == "cloud"
-    assert parsed.params["model_name"] == "gemini-3.5-flash-lite"
+    # A cloud model must be pinned (the repository default is local-only), and
+    # its provider key must be the one the Blueprint asks for.
+    model = parsed.params["model_name"]
+    assert model and model.startswith("openrouter/")
+    assert "OPENROUTER_API_KEY" in _env_vars(service)
     assert "OPENJARVIS_ENGINE" not in _env_vars(service)
     assert _env_vars(service)["PORT"] == {"key": "PORT", "value": "10000"}
 
 
-def test_docker_and_compose_command_overrides_remain_jarvis_subcommands(
-    tmp_path: Path,
-) -> None:
-    entrypoint = _docker_json_instruction("ENTRYPOINT")
+def test_docker_default_command_runs_jarvis_serve(tmp_path: Path) -> None:
+    assert "\nENTRYPOINT " not in "\n" + DOCKERFILE.read_text(encoding="utf-8")
     default_command = _docker_json_instruction("CMD")
-    compose_override = [
-        "serve",
-        "--host",
-        "0.0.0.0",
-        "--port",
-        "9000",
-        "--model",
-        "qwen3:8b",
-    ]
-
-    assert entrypoint == ["jarvis"]
     assert default_command == [
+        "jarvis",
         "serve",
         "--host",
         "0.0.0.0",
         "--port",
         "8000",
     ]
-    assert (
-        _run_fake_jarvis(tmp_path, [*entrypoint, *default_command]) == default_command
-    )
-    assert (
-        _run_fake_jarvis(tmp_path, [*entrypoint, *compose_override]) == compose_override
-    )
+    assert _run_fake_jarvis(tmp_path, default_command) == default_command[1:]
 
 
 def test_render_does_not_advertise_an_unconsumed_cors_variable() -> None:
@@ -135,12 +120,16 @@ def test_render_contract_requires_one_supported_cloud_provider() -> None:
     assert service["runtime"] == "docker"
     assert service["dockerfilePath"] == "./deploy/docker/Dockerfile"
     assert service["healthCheckPath"] == "/health"
-    assert env["GEMINI_API_KEY"] == {"key": "GEMINI_API_KEY", "sync": False}
+    assert env["OPENROUTER_API_KEY"] == {"key": "OPENROUTER_API_KEY", "sync": False}
     # Every sync:false entry is mandatory during initial Blueprint creation:
     # the password, one model provider and the backup token — nothing else.
     assert [
         item["key"] for item in service["envVars"] if item.get("sync") is False
-    ] == ["OPENJARVIS_API_KEY", "GEMINI_API_KEY", "OPENJARVIS_BACKUP_GITHUB_TOKEN"]
+    ] == [
+        "OPENJARVIS_API_KEY",
+        "OPENROUTER_API_KEY",
+        "OPENJARVIS_BACKUP_GITHUB_TOKEN",
+    ]
 
 
 def test_render_free_tier_ephemeral_storage_is_explicitly_documented() -> None:
