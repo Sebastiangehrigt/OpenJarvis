@@ -2170,7 +2170,29 @@ def load_config(path: Optional[Path] = None) -> JarvisConfig:
     if not config_path.exists() and cfg.security.profile:
         apply_security_profile(cfg.security, cfg.server)
 
+    _apply_channel_env_overrides(cfg)
     return cfg
+
+
+def _apply_channel_env_overrides(cfg: JarvisConfig) -> None:
+    """Opt-in channel settings from the environment (container deployments).
+
+    On hosts with an ephemeral filesystem (e.g. Render free plan) the
+    config.toml only exists after a successful backup restore.  These
+    variables keep the phone channel working without it.  Each one applies
+    only when set and non-empty; otherwise config.toml stays authoritative.
+
+    ``OPENJARVIS_CHANNEL``                     e.g. ``telegram``: enables it as
+                                               the default channel
+    ``OPENJARVIS_TELEGRAM_ALLOWED_CHAT_IDS``   comma-separated chat ids
+    """
+    channel = os.environ.get("OPENJARVIS_CHANNEL", "").strip()
+    if channel:
+        cfg.channel.enabled = True
+        cfg.channel.default_channel = channel
+    allowed = os.environ.get("OPENJARVIS_TELEGRAM_ALLOWED_CHAT_IDS", "").strip()
+    if allowed:
+        cfg.channel.telegram.allowed_chat_ids = allowed
 
 
 # ---------------------------------------------------------------------------

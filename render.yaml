@@ -119,6 +119,18 @@ services:
       - key: OPENJARVIS_BUDGET_MAX_COST_USD_PER_MONTH
         value: "5"
 
+      # ---- Phone control via Telegram (optional) -------------------------
+      # Lets the bot work even when no config.toml was restored from backup.
+      # Uncomment and set the values in the Render dashboard (never here):
+      #   - key: OPENJARVIS_CHANNEL
+      #     value: telegram
+      #   - key: TELEGRAM_BOT_TOKEN
+      #     sync: false
+      #   - key: OPENJARVIS_TELEGRAM_ALLOWED_CHAT_IDS   # exactly one id enables
+      #     sync: false                                 # the telegram:default alias
+      # A built-in watchdog reconnects the bot if long polling stops
+      # (OPENJARVIS_CHANNEL_WATCHDOG=0 disables it); /health reports "channel".
+
       # Local time for logs and for schedules without their own time zone
       # (POSIX rule for Europe/Berlin; works without the tzdata OS package).
       - key: TZ

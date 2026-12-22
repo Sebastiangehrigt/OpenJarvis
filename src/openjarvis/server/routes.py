@@ -1481,7 +1481,17 @@ async def health(request: Request):
     scheduler = getattr(request.app.state, "agent_scheduler", None)
     if scheduler is not None and getattr(scheduler, "is_running", True) is False:
         raise HTTPException(status_code=503, detail="Agent scheduler stopped")
-    return {"status": "ok"}
+    body = {"status": "ok"}
+    # Report (but do not fail on) the messaging channel: the channel watchdog
+    # reconnects it, and failing here would restart-loop the whole service
+    # (web app included) on a permanently broken bot token.
+    bridge = getattr(request.app.state, "channel_bridge", None)
+    if bridge is not None:
+        try:
+            body["channel"] = bridge.status().value
+        except Exception:
+            body["channel"] = "unknown"
+    return body
 
 
 # ---------------------------------------------------------------------------

@@ -1,0 +1,11 @@
+[Unit]
+Description=Restart OpenJarvis when /health fails
+After=openjarvis.service
+Requisite=openjarvis.service
+
+[Service]
+Type=oneshot
+# /health returns 503 when the engine is unhealthy or the agent scheduler
+# thread has died. Three attempts avoid restarting on a single slow response.
+# Adjust the port if you changed it in openjarvis.service.
+ExecStart=/bin/sh -c 'for i in 1 2 3; do curl -fsS --max-time 10 http://127.0.0.1:8000/health >/dev/null && exit 0; sleep 10; done; echo "OpenJarvis health check failed, restarting"; systemctl restart openjarvis.service'

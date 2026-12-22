@@ -30,9 +30,13 @@ class DaemonServer(uvicorn.Server):
 
 
 def run_server(app: Any, *, host: str, port: int, log_level: str = "info") -> None:
-    server = DaemonServer(
-        uvicorn.Config(app, host=host, port=port, log_level=log_level)
-    )
+    config = uvicorn.Config(app, host=host, port=port, log_level=log_level)
+    # uvicorn installs its own handlers when the Config is created; scrub
+    # tokens/credentials (e.g. in access-log query strings) there as well.
+    from openjarvis.cli.log_config import install_redaction
+
+    install_redaction("uvicorn", "uvicorn.error", "uvicorn.access")
+    server = DaemonServer(config)
     try:
         server.run()
     finally:
