@@ -56,10 +56,9 @@ class TestDockerFiles:
     def test_dockerfile_gpu_exists(self):
         assert (DOCKER_DIR / "Dockerfile.gpu").is_file()
 
-    def test_dockerfile_has_entrypoint(self):
+    def test_dockerfile_runs_jarvis(self):
         content = (DOCKER_DIR / "Dockerfile").read_text()
-        assert "ENTRYPOINT" in content
-        assert "jarvis" in content
+        assert 'CMD ["jarvis", "serve"' in content
 
     def test_dockerfile_copies_forced_package_includes(self):
         # Every Dockerfile that builds the wheel from an explicit `COPY src/`

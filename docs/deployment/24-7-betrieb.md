@@ -40,6 +40,16 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now openjarvis openjarvis-healthcheck.timer
 ```
 
+**Wichtig für das Gedächtnis:** `uv sync --extra server` installiert die
+native Erweiterung `openjarvis_rust` nicht. Ohne sie ist das
+Gedächtnis-Backend nicht verfügbar (`MemoryBackendUnavailable`). Auf dem VPS
+einmalig bauen (braucht rustc ≥ 1.88), das Docker-Image macht das schon:
+
+```bash
+uv run maturin develop --release -m rust/crates/openjarvis-python/Cargo.toml
+uv run python -c "from openjarvis._rust_bridge import RUST_AVAILABLE; print(RUST_AVAILABLE)"
+```
+
 `/etc/openjarvis/env` (Modus 0600, nie ins Repo):
 
 ```
@@ -64,7 +74,7 @@ aus dem Backup wiederhergestellt wurde.
 2. **Backup-Fenster:** Auf Render gehen bei einem Absturz bis zu 10 Minuten an Änderungen verloren (beim geordneten Herunterfahren wird gesichert).
 3. **Nur ein Prozess:** Läuft ein zweiter Server mit demselben Bot-Token, meldet Telegram 409 Conflict. Pro Bot-Token also nur eine Instanz.
 4. **Kein Alarm aufs iPhone:** Bei Ausfall gibt es noch keine Benachrichtigung; ein externer kostenloser Monitor (z. B. ein GitHub-Actions-Cron auf `/health`, wie `.github/workflows/keepalive.yml`) könnte per Telegram warnen.
-5. **Veraltete Deploy-Tests:** `tests/deploy/test_render_blueprint.py` und `tests/deployment/test_docker.py` erwarten noch `ENTRYPOINT ["jarvis"]` und Gemini; `Dockerfile`/`render.yaml` wurden am 10.12. bewusst umgestellt. Tests anpassen oder Umstellung zurücknehmen.
+5. **CI läuft nicht:** Seit dem 10.12. startet GitHub Actions keine Workflows mehr (auch nicht für Pull Requests). Unter Settings → Actions prüfen, ob Actions aktiviert sind.
 
 ## 5. Nächste Erweiterungen (noch nicht umgesetzt)
 
@@ -110,7 +120,7 @@ aus dem Backup wiederhergestellt wurde.
 ## 6. Reihenfolge für einen günstigen 24/7-Betrieb
 
 1. Telegram-Variablen auf Render setzen (sofort, 0 €), Kanalstatus über `/health` prüfen.
-2. Veraltete Deploy-Tests klären (Lücke 5).
+2. GitHub Actions wieder aktivieren (Lücke 5), damit Pull Requests geprüft werden.
 3. Ausfall-Benachrichtigung per GitHub-Actions-Cron (0 €).
 4. Bei Bedarf an echter Dauerverfügbarkeit: kleinen VPS mit systemd-Units aus `deploy/systemd/` (ca. 5 €/Monat).
 5. Dann: Tagesbriefing-Agent → Langzeitgedächtnis → Kalender/E-Mail lesend → Freigaben → TikTok-Pipeline lokal.
