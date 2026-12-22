@@ -10,22 +10,7 @@
       ],
       "reason": "Tauri's Linux GTK3 dependency requires glib 0.18; the upstream fix starts at 0.20 and cannot be substituted without a GTK migration. OpenJarvis does not directly use VariantStrIter. This Linux-only upstream risk remains visible and must be reviewed again before expiry.",
       "upstream": "https://rustsec.org/advisories/RUSTSEC-2024-0429.html",
-      "expires": "2026-12-16"
-    },
-    {
-      "lockfile": "uv.lock",
-      "package": "diskcache",
-      "version": "5.6.3",
-      "only_parents": {
-        "dspy": "3.5.0"
-      },
-      "advisories": [
-        "GHSA-w8v5-vhqr-4h9v",
-        "PYSEC-2026-2447"
-      ],
-      "reason": "No patched DiskCache release exists. Its only locked parent is DSPy. OpenJarvis loads DSPy lazily and disables the disk cache before constructing or running any optimizer, retaining only memory caching. Tests reject SDKs without these cache controls. This exact dependency remains tracked until upstream patches or removes it.",
-      "upstream": "https://github.com/advisories/GHSA-w8v5-vhqr-4h9v",
-      "expires": "2026-12-16"
+      "expires": "2027-03-16"
     },
     {
       "lockfile": "uv.lock",
@@ -36,20 +21,9 @@
         "GHSA-xmj3-9gf7-h52w",
         "PYSEC-2026-3447"
       ],
-      "reason": "The patched vLLM 0.32 release still requires Setuptools below 81 on Python 3.12+. These findings affect source-distribution construction and the legacy Windows wheel installer. OpenJarvis does not expose either API to untrusted archives; its build uses isolated Hatch/Maturin tooling. Forcing Setuptools 84 would violate the upstream GPU package requirements. Re-review this build-tool exception before expiry.",
+      "reason": "No setuptools release with the fixes (>=83.0.0 / >=84.1.0) satisfies vllm, which pins setuptools<81 up to vllm 0.35.0. setuptools is not in the server image; it is only resolved for the optional vllm/torch extras. The advisories concern building sdists (MANIFEST.in exclusion) and legacy namespace packages on Windows; OpenJarvis builds no sdists from untrusted input. Rechecked 2026-12-22.",
       "upstream": "https://pypi.org/pypi/vllm/0.32.0/json",
-      "expires": "2026-12-16"
-    },
-    {
-      "lockfile": "rust/Cargo.lock",
-      "package": "pin-utils",
-      "version": "0.1.0",
-      "advisories": [
-        "RUSTSEC-2026-0441"
-      ],
-      "reason": "The maintained futures dependency graph still includes this macro-only crate. RustSec reports an unmaintained-package notice, not a vulnerability or unsoundness. Track this exact transitive version until upstream removes it.",
-      "upstream": "https://rustsec.org/advisories/RUSTSEC-2026-0441.html",
-      "expires": "2026-12-16"
+      "expires": "2027-03-16"
     },
     {
       "lockfile": "frontend/src-tauri/Cargo.lock",
@@ -60,7 +34,7 @@
       ],
       "reason": "The supported GTK3 build stack requires this procedural macro crate. This is a maintenance-only notice with no compatible replacement in that stack; do not replace the desktop framework as part of this dependency patch.",
       "upstream": "https://rustsec.org/advisories/RUSTSEC-2024-0370.html",
-      "expires": "2026-12-16"
+      "expires": "2027-03-16"
     },
     {
       "lockfile": "frontend/src-tauri/Cargo.lock",
@@ -71,7 +45,7 @@
       ],
       "reason": "The current OS credential-store backend requires the Zbus 5 wire-format stack. This maintenance-only notice reflects its move into Zbus 6, and removing it requires a separate credential-backend migration.",
       "upstream": "https://rustsec.org/advisories/RUSTSEC-2026-0370.html",
-      "expires": "2026-12-16"
+      "expires": "2027-03-16"
     },
     {
       "lockfile": "frontend/src-tauri/Cargo.lock",
@@ -82,7 +56,7 @@
       ],
       "reason": "The current OS credential-store backend requires Zbus 5 name types. This is a maintenance-only migration notice; retain the working credential backend until a separately validated Zbus 6 migration.",
       "upstream": "https://rustsec.org/advisories/RUSTSEC-2026-0371.html",
-      "expires": "2026-12-16"
+      "expires": "2027-03-16"
     },
     {
       "lockfile": "frontend/src-tauri/Cargo.lock",
@@ -93,7 +67,56 @@
       ],
       "reason": "The current OS credential-store backend requires Zbus 5 derive macros. This is a maintenance-only migration notice, not a vulnerability; changing the backend requires separate credential persistence validation.",
       "upstream": "https://rustsec.org/advisories/RUSTSEC-2026-0372.html",
-      "expires": "2026-12-16"
+      "expires": "2027-03-16"
+    },
+    {
+      "lockfile": "uv.lock",
+      "package": "orjson",
+      "version": "3.11.7",
+      "advisories": [
+        "GHSA-8w9h-qcf8-jg86",
+        "GHSA-x24x-6cph-g679",
+        "GHSA-xx49-6mph-j9xm",
+        "PYSEC-2026-4403",
+        "PYSEC-2026-4405",
+        "PYSEC-2026-4406"
+      ],
+      "reason": "Rechecked 2026-12-22: no orjson release fixes these advisories; 3.12.0+ adds GHSA-gxwc-9pfr-x84p, so 3.11.7 is the least affected version. orjson is not in the server image and OpenJarvis never imports it; it only arrives through the optional dspy and openhands-sdk (lmnr) extras. Upgrade as soon as a fixed release exists.",
+      "upstream": "https://github.com/advisories/GHSA-xx49-6mph-j9xm",
+      "expires": "2027-03-16"
+    },
+    {
+      "lockfile": "uv.lock",
+      "package": "pillow",
+      "version": "13.0.0",
+      "advisories": [
+        "GHSA-rr9w-vmjp-9cg9"
+      ],
+      "reason": "Rechecked 2026-12-22: no Pillow release fixes this ImageMath advisory yet. Pillow is not in the server image; it is only pulled in by optional extras (pdfplumber, mistral-common, torchvision), and OpenJarvis does not use PIL.ImageMath.",
+      "upstream": "https://github.com/advisories/GHSA-rr9w-vmjp-9cg9",
+      "expires": "2027-03-16"
+    },
+    {
+      "lockfile": "uv.lock",
+      "package": "transformers",
+      "version": "5.17.0",
+      "advisories": [
+        "GHSA-p9cj-vqc4-6qf6"
+      ],
+      "reason": "Rechecked 2026-12-22: the fix (5.25.0) conflicts with vllm (transformers<5.23.0 up to vllm 0.34/0.35) and litellm in the resolution. transformers is not in the server image, and the advisory concerns the `transformers serve` command, which OpenJarvis never runs.",
+      "upstream": "https://github.com/advisories/GHSA-p9cj-vqc4-6qf6",
+      "expires": "2027-03-16"
+    },
+    {
+      "lockfile": "frontend/src-tauri/Cargo.lock",
+      "package": "chrono",
+      "version": "0.4.45",
+      "advisories": [
+        "RUSTSEC-2026-0543"
+      ],
+      "reason": "Rechecked 2026-12-22: informational unmaintained notice without a replacement release, pulled in by the Tauri desktop app's dependency tree. Not part of the server; no known vulnerability.",
+      "upstream": "https://rustsec.org/advisories/RUSTSEC-2026-0543.html",
+      "expires": "2027-03-16"
     }
   ]
 }
