@@ -28,3 +28,9 @@ def test_keepalive_workflow_has_no_schedule():
 def test_keepalive_workflow_still_requires_the_url_variable():
     data = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
     assert data["jobs"]["ping"]["if"] == "${{ vars.OPENJARVIS_URL != '' }}"
+
+
+def test_render_blueprint_does_not_auto_deploy():
+    blueprint = Path(__file__).resolve().parents[2] / "render.yaml"
+    service = yaml.safe_load(blueprint.read_text(encoding="utf-8"))["services"][0]
+    assert service["autoDeploy"] is False

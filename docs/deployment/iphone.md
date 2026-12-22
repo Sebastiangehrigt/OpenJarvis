@@ -243,6 +243,7 @@ Repository geführt), sondern nur auf Knopfdruck:
 
 ## Updates
 
-Render baut den Dienst automatisch neu, sobald sich `main` in deinem Fork
-ändert (`autoDeploy`). Vor jedem Neustart wird ein Backup gespeichert und
-danach wiederhergestellt.
+Automatische Deploys sind aus (`autoDeploy: false`): Änderungen an `main`
+gehen erst live, wenn du im Render-Dashboard **Manual Deploy** →
+**Deploy latest commit** tippst. Vor jedem Neustart wird ein Backup
+gespeichert und danach wiederhergestellt.
