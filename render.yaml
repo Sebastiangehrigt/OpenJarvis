@@ -98,8 +98,9 @@ services:
       # ---- Always-on for agents and schedules ----------------------------
       # Pings this service's own RENDER_EXTERNAL_URL/health so the free
       # instance does not spin down. One always-on free service uses ~744 of
-      # the 750 free instance hours per month. Optional second line of defence
-      # that also wakes a sleeping service: .github/workflows/keepalive.yml.
+      # the 750 free instance hours per month. To wake a service that is
+      # already asleep, run .github/workflows/keepalive.yml manually (it no
+      # longer runs on a schedule) or simply open the app.
       - key: OPENJARVIS_KEEPALIVE
         value: "1"
       - key: OPENJARVIS_KEEPALIVE_MINUTES
