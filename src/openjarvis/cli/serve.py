@@ -535,8 +535,21 @@ def serve(
                 console.print(
                     f"  Channel: [cyan]{config.channel.default_channel}[/cyan]"
                 )
+                # Reconnect the channel if its listener dies, so the server
+                # stays controllable from the phone (24/7 operation).
+                from openjarvis.server.channel_watchdog import (
+                    start_channel_watchdog,
+                )
+
+                start_channel_watchdog(channel_bridge)
         except Exception as exc:
-            console.print(f"[yellow]Channel failed to start: {exc}[/yellow]")
+            # console output bypasses logging; scrub tokens explicitly.
+            from openjarvis.security.credential_stripper import CredentialStripper
+
+            console.print(
+                "[yellow]Channel failed to start: "
+                f"{CredentialStripper().strip(str(exc))}[/yellow]"
+            )
             channel_bridge = None
 
     # Wire channel messages → agent / engine (per-chat session isolation)

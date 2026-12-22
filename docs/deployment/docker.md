@@ -73,8 +73,7 @@ WORKDIR /app
 
 EXPOSE 8000
 
-ENTRYPOINT ["jarvis"]
-CMD ["serve", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["jarvis", "serve", "--host", "0.0.0.0", "--port", "8000"]
 ```
 
 Build it manually from the repository root:
@@ -342,11 +341,11 @@ RUN pip install --no-cache-dir uv && \
 
 ### Overriding the Default Command
 
-The entrypoint is `jarvis` and the default command is `serve --host 0.0.0.0 --port 8000`. Override the command to change server options:
+The CPU image (`deploy/docker/Dockerfile`) has no entrypoint; the default command is `jarvis serve --host 0.0.0.0 --port 8000`. Override the whole command (including `jarvis`) to change server options. The GPU images still use `ENTRYPOINT ["jarvis"]`, so there you pass only `serve ...`:
 
 ```bash
 docker run -d -p 9000:9000 openjarvis:latest \
-  serve --host 0.0.0.0 --port 9000 --engine ollama --model qwen3:8b
+  jarvis serve --host 0.0.0.0 --port 9000 --engine ollama --model qwen3:8b
 ```
 
 Or in Docker Compose:
@@ -355,7 +354,7 @@ Or in Docker Compose:
 services:
   jarvis:
     build: .
-    command: ["serve", "--host", "0.0.0.0", "--port", "9000", "--model", "qwen3:8b"]
+    command: ["jarvis", "serve", "--host", "0.0.0.0", "--port", "9000", "--model", "qwen3:8b"]
     ports:
       - "9000:9000"
 ```
