@@ -208,5 +208,5 @@ def test_wire_channel_requests_voice_reply_for_voice_input(monkeypatch):
     base = dict(channel="telegram", conversation_id=ALLOWED, sender="u", message_id="1")
     handlers[0](SimpleNamespace(content="Hallo", metadata={"voice": True}, **base))
     handlers[0](SimpleNamespace(content="Hallo", metadata={}, **base))
-    assert sent[0][1]["metadata"] == {"reply_as_voice": True}
-    assert "metadata" not in sent[1][1]
+    assert sent[0][1]["metadata"] == {"reply_as_voice": True, "silent": True}
+    assert sent[1][1]["metadata"] == {"silent": True}

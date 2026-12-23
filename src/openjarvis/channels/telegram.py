@@ -78,14 +78,14 @@ class TelegramChannel(BaseChannel):
         """Enable voice notes (transcribe in, speak out) or disable with None."""
         self._voice = voice
 
-    def _send_voice(self, chat_id: str, ogg: bytes) -> bool:
+    def _send_voice(self, chat_id: str, ogg: bytes, silent: bool = False) -> bool:
         """Upload an OGG/Opus voice note. Logs status/type only."""
         try:
             import httpx
 
             resp = httpx.post(
                 f"https://api.telegram.org/bot{self._token}/sendVoice",
-                data={"chat_id": chat_id},
+                data={"chat_id": chat_id, "disable_notification": str(silent).lower()},
                 files={"voice": ("antwort.ogg", ogg, "audio/ogg")},
                 timeout=30.0,
             )
@@ -283,6 +283,10 @@ class TelegramChannel(BaseChannel):
                     "chat_id": chat_id,
                     "text": chunk,
                 }
+                if (metadata or {}).get("silent"):
+                    # Ordinary replies arrive without sound; reminders and
+                    # alerts (no "silent" flag) keep the chat's JARVIS tone.
+                    payload["disable_notification"] = True
                 if self._parse_mode:
                     payload["parse_mode"] = self._parse_mode
                 if reply_to:
@@ -331,7 +335,9 @@ class TelegramChannel(BaseChannel):
                 # Text already delivered; the voice note is a best-effort extra.
                 ogg = self._voice.synthesize_ogg(content)
                 if ogg:
-                    self._send_voice(chat_id, ogg)
+                    self._send_voice(
+                        chat_id, ogg, silent=bool((metadata or {}).get("silent"))
+                    )
             return True
         except Exception as exc:
             if via_alias:
