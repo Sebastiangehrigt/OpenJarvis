@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import Optional, Union
@@ -33,15 +34,45 @@ class RedactingFilter(logging.Filter):
 
     _formatter = logging.Formatter()
 
+    @staticmethod
+    def _clean_arg(value: object) -> object:
+        """Scrub one %-argument while keeping its type where possible.
+
+        Strings are scrubbed in place. Other objects keep their type unless
+        their string form carries something to redact; then the scrubbed
+        string replaces them (only affects numeric format codes on objects).
+        """
+        if isinstance(value, str):
+            return _stripper.strip_personal(value)
+        if value is None or isinstance(value, (bool, int, float)):
+            return value
+        text = str(value)
+        cleaned = _stripper.strip_personal(text)
+        return value if cleaned == text else cleaned
+
     def filter(self, record: logging.LogRecord) -> bool:
         try:
             message = record.getMessage()
         except Exception:  # malformed %-args: leave the record to logging
             return True
         cleaned = _stripper.strip_personal(message)
-        if cleaned != message or record.args:
-            record.msg = cleaned
-            record.args = None
+        if cleaned != message:
+            # Keep msg/args separate: formatters such as uvicorn's
+            # AccessFormatter unpack ``record.args`` and fail on ``None``.
+            if isinstance(record.msg, str):
+                record.msg = _stripper.strip_personal(record.msg)
+            if isinstance(record.args, tuple):
+                record.args = tuple(self._clean_arg(a) for a in record.args)
+            elif isinstance(record.args, dict):
+                record.args = {k: self._clean_arg(v) for k, v in record.args.items()}
+            try:
+                still_leaks = record.getMessage() != cleaned
+            except Exception:
+                still_leaks = True
+            if still_leaks:
+                # Last resort: a secret that only appears after formatting.
+                record.msg = cleaned
+                record.args = ()
         if record.exc_info and not record.exc_text:
             record.exc_text = self._formatter.formatException(record.exc_info)
         if record.exc_text:
@@ -79,6 +110,20 @@ class _NotOpenJarvis(logging.Filter):
 _ROOT_HANDLER_NAME = "openjarvis-third-party"
 
 
+_ENV_LOG_LEVELS = {
+    "DEBUG": logging.DEBUG,
+    "INFO": logging.INFO,
+    "WARNING": logging.WARNING,
+    "ERROR": logging.ERROR,
+}
+
+
+def _env_log_level() -> int:
+    """Default level, overridable with ``OPENJARVIS_LOG_LEVEL`` (servers)."""
+    raw = os.environ.get("OPENJARVIS_LOG_LEVEL", "").strip().upper()
+    return _ENV_LOG_LEVELS.get(raw, logging.WARNING)
+
+
 def setup_logging(
     verbose: bool = False,
     quiet: bool = False,
@@ -111,7 +156,7 @@ def setup_logging(
     elif verbose:
         level = logging.DEBUG
     else:
-        level = logging.WARNING
+        level = _env_log_level()
 
     logger.setLevel(level)
 

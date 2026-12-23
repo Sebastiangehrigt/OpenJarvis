@@ -54,6 +54,12 @@ services:
       - key: PORT
         value: "10000"
 
+      # Log level of OpenJarvis' own loggers. INFO shows scheduler activity
+      # (registered agents, fired ticks) in the Render logs; secrets and
+      # personal data are still redacted. Use WARNING for quieter logs.
+      - key: OPENJARVIS_LOG_LEVEL
+        value: INFO
+
       # ---- Sign-in -------------------------------------------------------
       # Your password for the web app (and the API's Bearer token). Render
       # asks for it when you create the Blueprint; use 12+ characters. The

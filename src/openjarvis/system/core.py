@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Dict, List, Optional
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional
 
 from openjarvis.core.config import JarvisConfig
 from openjarvis.core.events import EventBus
@@ -191,7 +191,11 @@ class JarvisSystem:
             prior_messages=prior_messages,
         )
 
-    def wire_channel(self, channel_bridge: Any) -> None:
+    def wire_channel(
+        self,
+        channel_bridge: Any,
+        command_handler: Optional[Callable[[Any], Optional[str]]] = None,
+    ) -> None:
         """Register a message handler on *channel_bridge* that routes every
         incoming message through this system (agent or engine) and replies.
 
@@ -203,6 +207,10 @@ class JarvisSystem:
         channel_bridge:
             A connected :class:`~openjarvis.channels._stubs.BaseChannel`
             instance whose ``on_message`` method accepts a callable.
+        command_handler:
+            Optional callable run before the agent. When it returns a string,
+            that string is sent as the reply and the agent is skipped (used
+            for deterministic chat commands such as Telegram task commands).
         """
         from openjarvis.core.types import Message
         from openjarvis.sessions.session import SessionStore
@@ -219,6 +227,25 @@ class JarvisSystem:
         _system = self  # capture for closure
 
         def _on_channel_message(cm) -> None:
+            if command_handler is not None:
+                try:
+                    command_reply = command_handler(cm)
+                except Exception as exc:
+                    logger.warning(
+                        "Channel command handler failed: %s", type(exc).__name__
+                    )
+                    command_reply = "Der Befehl konnte nicht ausgeführt werden."
+                if command_reply is not None:
+                    try:
+                        channel_bridge.send(
+                            cm.conversation_id,
+                            command_reply,
+                            conversation_id=getattr(cm, "message_id", ""),
+                        )
+                    except Exception:
+                        logger.exception("Channel send error")
+                    return
+
             session_key = f"{cm.channel}:{cm.conversation_id}"
             session = _system.session_store.get_or_create(
                 session_key,
