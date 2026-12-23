@@ -61,6 +61,23 @@ def _resolve_allowed_tools(config: object) -> tuple[set[str], bool]:
     return allowed, True
 
 
+_COORDINATION_STORE: list = []
+
+
+def _coordination_store() -> object:
+    """Process-wide coordination store (leases, delivery records), or None."""
+    if not _COORDINATION_STORE:
+        try:
+            from openjarvis.coordination import open_store
+            from openjarvis.core.config import get_config_dir
+
+            _COORDINATION_STORE.append(open_store(get_config_dir()))
+        except Exception as exc:
+            logger.warning("Coordination store unavailable: %s", type(exc).__name__)
+            _COORDINATION_STORE.append(None)
+    return _COORDINATION_STORE[0]
+
+
 def _start_telegram_tasks(
     config: object, channel_bridge: object, system: object, agent_name: str
 ) -> object:
@@ -84,10 +101,15 @@ def _start_telegram_tasks(
                 kwargs["agent"] = agent_name
             return system.ask(text, **kwargs).get("content", "")
 
+        from openjarvis.coordination import LeaseGuard
+
+        store = _coordination_store()
         service = TelegramTaskService(
             channel_bridge,
             get_config_dir() / "telegram_tasks.db",
             run_prompt=_run_prompt,
+            coordination=store,
+            lease=LeaseGuard(store, "telegram-tasks") if store is not None else None,
         )
         service.start()
         return service
@@ -780,10 +802,19 @@ def serve(
             )
             executor.set_system(system)
 
+            from openjarvis.coordination import LeaseGuard
+
+            _coord = _coordination_store()
             agent_scheduler = AgentScheduler(
                 manager=agent_manager,
                 executor=executor,
                 event_bus=bus,
+                coordination=_coord,
+                lease=(
+                    LeaseGuard(_coord, "agent-scheduler")
+                    if _coord is not None
+                    else None
+                ),
             )
             for ag in agent_manager.list_agents():
                 sched_type = ag.get("config", {}).get("schedule_type", "manual")

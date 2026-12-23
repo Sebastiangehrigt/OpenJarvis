@@ -61,7 +61,13 @@ class AgentScheduler:
         executor: AgentExecutor | Any,
         tick_interval: float = 1.0,
         event_bus: Any = None,
+        coordination: Any = None,
+        lease: Any = None,
     ) -> None:
+        # Optional openjarvis.coordination store/LeaseGuard: only the lease
+        # holder fires ticks, and each cron occurrence is claimed once.
+        self._coordination = coordination
+        self._lease = lease
         self._manager = manager
         self._executor = executor
         self._tick_interval = tick_interval
@@ -164,12 +170,17 @@ class AgentScheduler:
         self.request_stop()
         if self.wait_stopped(timeout=timeout):
             logger.info("Agent scheduler stopped")
+        if self._lease is not None:
+            self._lease.release()
 
     def _loop(self) -> None:
         """Main scheduler loop."""
         last_reconcile = 0.0
         reconcile_interval = 30
         while not self._stop_event.is_set():
+            if self._lease is not None and not self._lease.held():
+                self._stop_event.wait(self._tick_interval)
+                continue  # another instance schedules the agents
             try:
                 self._check_due_agents()
                 now = time.time()
@@ -204,11 +215,17 @@ class AgentScheduler:
             ):
                 continue
 
-            logger.info("Firing tick for agent %s", agent_id)
-            try:
-                self._executor.execute_tick(agent_id)
-            except Exception:
-                logger.exception("Error executing tick for agent %s", agent_id)
+            claim = self._claim_occurrence(agent_id, info)
+            if claim is None:
+                continue  # coordination store unreachable: retry next loop
+            if claim:
+                logger.info("Firing tick for agent %s", agent_id)
+                try:
+                    self._executor.execute_tick(agent_id)
+                except Exception:
+                    logger.exception("Error executing tick for agent %s", agent_id)
+            else:
+                logger.info("Tick for agent %s already handled elsewhere", agent_id)
 
             # Update next fire time
             with self._lock:
@@ -224,6 +241,24 @@ class AgentScheduler:
                             info["schedule_value"]
                         )
                     # Manual: stays at inf
+
+    def _claim_occurrence(self, agent_id: str, info: dict) -> bool | None:
+        """Claim this occurrence across instances (True/False/None=unknown).
+
+        Cron fire times are identical on every instance, so the key is exact.
+        Interval fire times depend on each instance's start time; for those
+        the key is the interval slot, and the lease is the main protection.
+        """
+        if self._coordination is None:
+            return True
+        fire = float(info["next_fire"])
+        if info["schedule_type"] == "interval":
+            slot = int(fire // max(float(info["schedule_value"]), 1.0))
+            key = f"agent:{agent_id}:interval:{slot}"
+        else:
+            key = f"agent:{agent_id}:cron:{int(fire)}"
+        holder = getattr(self._lease, "holder", "agent-scheduler")
+        return self._coordination.claim_delivery(key, holder)
 
     def _reconcile(self) -> None:
         """Check running agents for stalls and handle retries."""

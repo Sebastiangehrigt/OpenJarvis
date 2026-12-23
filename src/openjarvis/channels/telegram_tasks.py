@@ -211,7 +211,13 @@ class TelegramTaskService:
         run_prompt: Optional[Callable[[str], str]] = None,
         clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
         poll_seconds: float = POLL_SECONDS,
+        coordination: Any = None,
+        lease: Any = None,
     ) -> None:
+        # coordination: openjarvis.coordination store for delivery records;
+        # lease: LeaseGuard so only one instance polls. Both optional.
+        self._coordination = coordination
+        self._lease = lease
         self._channel = channel
         self._run_prompt = run_prompt
         self._clock = clock
@@ -504,8 +510,19 @@ class TelegramTaskService:
             logger.warning("Telegram task delivery failed: %s", type(exc).__name__)
             return False
 
+    def _claim_global(self, task_id: str, due_utc: str) -> Optional[bool]:
+        """Cross-instance claim of one occurrence (True/False/None=unknown)."""
+        if self._coordination is None:
+            return True
+        holder = getattr(self._lease, "holder", "telegram-tasks")
+        return self._coordination.claim_delivery(
+            f"telegram:{task_id}:{due_utc}", holder
+        )
+
     def run_due(self) -> int:
         """Execute every due task once; return how many were claimed."""
+        if self._lease is not None and not self._lease.held():
+            return 0  # another instance runs the tasks
         now = self._clock()
         with self._lock:
             due = self._conn.execute(
@@ -520,8 +537,22 @@ class TelegramTaskService:
                 continue
             if not self._claim(row["id"]):
                 continue  # already taken: never run twice
-            claimed += 1
             task_id, chat_id = row["id"], row["chat_id"]
+            global_claim = self._claim_global(task_id, row["due_utc"])
+            if global_claim is None:  # store unreachable: retry next poll
+                with self._lock:
+                    self._conn.execute(
+                        "UPDATE telegram_tasks SET status='active' "
+                        "WHERE id=? AND status='running'",
+                        (task_id,),
+                    )
+                    self._conn.commit()
+                continue
+            if global_claim is False:  # delivered by another instance
+                self._finish(task_id, "done_elsewhere")
+                logger.info("Telegram task %s already handled elsewhere", task_id)
+                continue
+            claimed += 1
             if now - datetime.fromisoformat(row["due_utc"]) > LATE_GRACE:
                 self._send(
                     chat_id,
@@ -575,6 +606,18 @@ class TelegramTaskService:
             self._conn.commit()
         if cur.rowcount != 1:
             return 0  # another poller took this occurrence
+        global_claim = self._claim_global(task_id, row["due_utc"])
+        if global_claim is None:  # store unreachable: put the occurrence back
+            with self._lock:
+                self._conn.execute(
+                    "UPDATE telegram_tasks SET due_utc=? WHERE id=? AND due_utc=?",
+                    (row["due_utc"], task_id, _utc(nxt)),
+                )
+                self._conn.commit()
+            return 0
+        if global_claim is False:
+            logger.info("Telegram recurring task %s already handled elsewhere", task_id)
+            return 0
         if now - datetime.fromisoformat(row["due_utc"]) > LATE_GRACE:
             self._send(
                 chat_id,
@@ -613,3 +656,5 @@ class TelegramTaskService:
         if self._thread is not None:
             self._thread.join(timeout=self._poll_seconds + 5)
             self._thread = None
+        if self._lease is not None:
+            self._lease.release()
