@@ -197,6 +197,13 @@ speech = [
     "soundfile>=0.12",
 ]
 speech-deepgram = ["deepgram-sdk>=3.0"]
+# Offline German voice notes for Telegram (channels/telegram_voice.py):
+# faster-whisper for speech-to-text, Piper (GPL-3.0) for a German voice.
+telegram-voice = [
+    "faster-whisper>=1.0",
+    "av>=11,<19",
+    "piper-tts>=1.3,<2",
+]
 eval-wandb = ["wandb>=0.17"]
 eval-sheets = ["gspread>=6.0", "google-auth>=2.0"]
 mining-pearl-cpu = [

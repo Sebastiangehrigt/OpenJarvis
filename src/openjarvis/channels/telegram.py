@@ -71,6 +71,49 @@ class TelegramChannel(BaseChannel):
         self._loop: Optional[Any] = None
         self._async_stop_event: Optional[asyncio.Event] = None
         self._runtime_lock = threading.Lock()
+        # Optional TelegramVoice (channels/telegram_voice.py); None = text only.
+        self._voice: Optional[Any] = None
+
+    def set_voice(self, voice: Optional[Any]) -> None:
+        """Enable voice notes (transcribe in, speak out) or disable with None."""
+        self._voice = voice
+
+    def _send_voice(self, chat_id: str, ogg: bytes) -> bool:
+        """Upload an OGG/Opus voice note. Logs status/type only."""
+        try:
+            import httpx
+
+            resp = httpx.post(
+                f"https://api.telegram.org/bot{self._token}/sendVoice",
+                data={"chat_id": chat_id},
+                files={"voice": ("antwort.ogg", ogg, "audio/ogg")},
+                timeout=30.0,
+            )
+            if resp.status_code >= 400:
+                logger.warning("Telegram voice send failed: HTTP %s", resp.status_code)
+                return False
+            return True
+        except Exception as exc:
+            logger.warning("Telegram voice send failed: %s", type(exc).__name__)
+            return False
+
+    async def _voice_to_text(self, msg: Any) -> Optional[str]:
+        """Download and transcribe a voice/audio message; None on any failure."""
+        media = getattr(msg, "voice", None) or getattr(msg, "audio", None)
+        voice = self._voice
+        if media is None or voice is None:
+            return None
+        if not voice.accepts(
+            getattr(media, "duration", 0), getattr(media, "file_size", 0)
+        ):
+            return None
+        try:
+            file = await media.get_file()
+            data = bytes(await file.download_as_bytearray())
+        except Exception as exc:
+            logger.warning("Telegram voice download failed: %s", type(exc).__name__)
+            return None
+        return await asyncio.to_thread(voice.transcribe, data)
 
     def outbound_allowlist(self) -> frozenset:
         """Chat ids that ``channel_send`` may target.
@@ -284,6 +327,11 @@ class TelegramChannel(BaseChannel):
                             )
                         return False
             self._publish_sent(channel, content, conversation_id)
+            if (metadata or {}).get("reply_as_voice") and self._voice is not None:
+                # Text already delivered; the voice note is a best-effort extra.
+                ogg = self._voice.synthesize_ogg(content)
+                if ogg:
+                    self._send_voice(chat_id, ogg)
             return True
         except Exception as exc:
             if via_alias:
@@ -464,6 +512,9 @@ class TelegramChannel(BaseChannel):
                     message_id=str(msg.message_id),
                     conversation_id=str(msg.chat.id),
                 )
+                is_voice = getattr(msg, "voice", None) is not None or (
+                    getattr(msg, "audio", None) is not None
+                )
                 # Enforce allow-list when configured
                 if self._allowed_chat_ids:
                     _allowed = {
@@ -477,6 +528,20 @@ class TelegramChannel(BaseChannel):
                             cm.conversation_id,
                         )
                         return
+                if is_voice:
+                    # Only after the allowlist check: unlisted chats never
+                    # cause a download or a model run.
+                    text = await self._voice_to_text(msg)
+                    if not text:
+                        await asyncio.to_thread(
+                            self.send,
+                            cm.conversation_id,
+                            "Ich konnte die Sprachnachricht nicht verarbeiten. "
+                            "Bitte schreib mir als Text.",
+                        )
+                        return
+                    cm.content = text
+                    cm.metadata["voice"] = True
                 for handler in self._handlers:
                     try:
                         handler(cm)
@@ -493,7 +558,12 @@ class TelegramChannel(BaseChannel):
                         },
                     )
 
-            app.add_handler(MessageHandler(filters.TEXT, _handle_msg))
+            msg_filter = filters.TEXT
+            for extra in ("VOICE", "AUDIO"):
+                extra_filter = getattr(filters, extra, None)
+                if extra_filter is not None:
+                    msg_filter = msg_filter | extra_filter
+            app.add_handler(MessageHandler(msg_filter, _handle_msg))
             loop.run_until_complete(self._run_polling_lifecycle(app, async_stop_event))
         except Exception:
             if not self._stop_event.is_set():

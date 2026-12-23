@@ -310,11 +310,13 @@ class JarvisSystem:
                     # the type label as the destination produced HTTP 400s
                     # (#515) and using the channel id as a reply reference
                     # produced MESSAGE_REFERENCE_UNKNOWN_MESSAGE (#516).
-                    channel_bridge.send(
-                        cm.conversation_id,
-                        reply,
-                        conversation_id=getattr(cm, "message_id", ""),
-                    )
+                    send_kwargs: Dict[str, Any] = {
+                        "conversation_id": getattr(cm, "message_id", ""),
+                    }
+                    if (getattr(cm, "metadata", None) or {}).get("voice"):
+                        # Answer a voice note with a voice note (if available).
+                        send_kwargs["metadata"] = {"reply_as_voice": True}
+                    channel_bridge.send(cm.conversation_id, reply, **send_kwargs)
                 except Exception:
                     logger.exception("Channel send error")
 
