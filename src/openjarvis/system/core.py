@@ -49,6 +49,14 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
+def _silent_replies() -> bool:
+    """Ordinary chat replies without notification sound (default on)."""
+    import os
+
+    value = os.environ.get("OPENJARVIS_TELEGRAM_SILENT_REPLIES", "1")
+    return value.strip().lower() not in ("0", "false", "no", "off")
+
+
 @dataclass
 class JarvisSystem:
     """Fully wired system -- the single source of truth for primitive composition."""
@@ -237,10 +245,13 @@ class JarvisSystem:
                     command_reply = "Der Befehl konnte nicht ausgeführt werden."
                 if command_reply is not None:
                     try:
+                        cmd_kwargs: Dict[str, Any] = {
+                            "conversation_id": getattr(cm, "message_id", ""),
+                        }
+                        if _silent_replies():
+                            cmd_kwargs["metadata"] = {"silent": True}
                         channel_bridge.send(
-                            cm.conversation_id,
-                            command_reply,
-                            conversation_id=getattr(cm, "message_id", ""),
+                            cm.conversation_id, command_reply, **cmd_kwargs
                         )
                     except Exception:
                         logger.exception("Channel send error")
@@ -313,9 +324,14 @@ class JarvisSystem:
                     send_kwargs: Dict[str, Any] = {
                         "conversation_id": getattr(cm, "message_id", ""),
                     }
+                    reply_meta: Dict[str, Any] = {}
                     if (getattr(cm, "metadata", None) or {}).get("voice"):
                         # Answer a voice note with a voice note (if available).
-                        send_kwargs["metadata"] = {"reply_as_voice": True}
+                        reply_meta["reply_as_voice"] = True
+                    if _silent_replies():
+                        reply_meta["silent"] = True
+                    if reply_meta:
+                        send_kwargs["metadata"] = reply_meta
                     channel_bridge.send(cm.conversation_id, reply, **send_kwargs)
                 except Exception:
                     logger.exception("Channel send error")

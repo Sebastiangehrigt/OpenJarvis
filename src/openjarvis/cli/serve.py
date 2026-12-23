@@ -78,6 +78,32 @@ def _coordination_store() -> object:
     return _COORDINATION_STORE[0]
 
 
+def _mount_shortcut(app, system, tasks, agent_name) -> None:  # noqa: ANN001
+    """Mount POST /shortcut/ask when OPENJARVIS_SHORTCUT_TOKEN_HASHES is set."""
+    try:
+        from openjarvis.server.shortcut_routes import (
+            ShortcutService,
+            create_shortcut_router,
+        )
+
+        def _ask(text: str, system_prompt: str) -> str:
+            kwargs = {"context": False, "system_prompt": system_prompt}
+            if agent_name and agent_name != "none":
+                kwargs["agent"] = agent_name
+            return system.ask(text, **kwargs).get("content", "")
+
+        service = ShortcutService.from_env(
+            tasks=tasks,
+            ask=_ask if system is not None else None,
+            coordination=_coordination_store(),
+        )
+        if service.enabled:
+            app.include_router(create_shortcut_router(service))
+            logger.info("Shortcut voice endpoint enabled")
+    except Exception as exc:
+        logger.warning("Shortcut endpoint unavailable: %s", type(exc).__name__)
+
+
 def _enable_telegram_voice(channel_bridge: object) -> None:
     """Turn on German voice notes for Telegram when OPENJARVIS_VOICE=1."""
     try:
@@ -940,6 +966,13 @@ def serve(
         api_key=api_key,
         webhook_config=webhook_config,
         cors_origins=cors_origins,
+    )
+
+    _mount_shortcut(
+        app,
+        locals().get("_wire_system"),
+        locals().get("_telegram_tasks"),
+        locals().get("channel_agent"),
     )
 
     console.print(

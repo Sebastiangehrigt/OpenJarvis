@@ -241,6 +241,10 @@ class TelegramTaskService:
             }
             if "rule" not in columns:  # databases from before recurring tasks
                 self._conn.execute("ALTER TABLE telegram_tasks ADD COLUMN rule TEXT")
+            if "plain" not in columns:  # 1 = send text only, never run a model
+                self._conn.execute(
+                    "ALTER TABLE telegram_tasks ADD COLUMN plain INTEGER DEFAULT 0"
+                )
             # At most once: a task that was running when the process died is
             # not executed again.
             self._conn.execute(
@@ -305,7 +309,18 @@ class TelegramTaskService:
                 (task_id.lower(), chat_id),
             ).fetchone()
 
-    def _create(self, chat_id: str, arg: str) -> str:
+    def default_chat(self) -> Optional[str]:
+        """The single allowlisted chat (``telegram:default``), else ``None``."""
+        try:
+            return self._channel.resolve_outbound_target("telegram:default")
+        except Exception:
+            return None
+
+    def create_reminder(self, chat_id: str, arg: str) -> str:
+        """Like ``/aufgabe`` but delivered as plain text, without a model."""
+        return self._create(chat_id, arg, plain=True)
+
+    def _create(self, chat_id: str, arg: str, plain: bool = False) -> str:
         if not arg:
             return USAGE
         now = self._clock()
@@ -327,9 +342,9 @@ class TelegramTaskService:
                 task_id = secrets.token_hex(4)
                 self._conn.execute(
                     "INSERT INTO telegram_tasks "
-                    "(id, chat_id, text, due_utc, status, created_utc) "
-                    "VALUES (?, ?, ?, ?, 'active', ?)",
-                    (task_id, chat_id, text, _utc(due), _utc(now)),
+                    "(id, chat_id, text, due_utc, status, created_utc, plain) "
+                    "VALUES (?, ?, ?, ?, 'active', ?, ?)",
+                    (task_id, chat_id, text, _utc(due), _utc(now), int(plain)),
                 )
                 self._conn.commit()
                 row = self._conn.execute(
@@ -550,7 +565,7 @@ class TelegramTaskService:
         now = self._clock()
         with self._lock:
             due = self._conn.execute(
-                "SELECT id, chat_id, text, due_utc, rule FROM telegram_tasks "
+                "SELECT id, chat_id, text, due_utc, rule, plain FROM telegram_tasks "
                 "WHERE status='active' AND due_utc <= ? ORDER BY due_utc",
                 (_utc(now),),
             ).fetchall()
@@ -588,7 +603,7 @@ class TelegramTaskService:
                 logger.warning("Telegram task %s missed", task_id)
                 continue
             result = ""
-            if self._run_prompt is not None:
+            if self._run_prompt is not None and not row["plain"]:
                 try:
                     result = (self._run_prompt(row["text"]) or "").strip()
                 except Exception as exc:

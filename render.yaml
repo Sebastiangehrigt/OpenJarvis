@@ -67,6 +67,12 @@ services:
       # - key: OPENJARVIS_COORDINATION_URL
       #   sync: false
 
+      # Optional Apple Shortcuts voice endpoint (POST /shortcut/ask): SHA-256
+      # hashes of device tokens, comma-separated. Remove a hash to revoke.
+      # See docs/deployment/iphone-kurzbefehle.md. Dashboard only.
+      # - key: OPENJARVIS_SHORTCUT_TOKEN_HASHES
+      #   sync: false
+
       # ---- Sign-in -------------------------------------------------------
       # Your password for the web app (and the API's Bearer token). Render
       # asks for it when you create the Blueprint; use 12+ characters. The
