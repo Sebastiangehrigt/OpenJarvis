@@ -172,6 +172,24 @@ letzten Backup geändert haben, sonst wird nichts hochgeladen.
 Jede Ausführung zählt zum Budget. Ein Agent alle 10 Minuten verbraucht schon
 144 Anfragen am Tag – wähle Intervalle sparsam.
 
+### Einmalige Aufgaben über Telegram
+
+Im freigegebenen Telegram-Chat (`OPENJARVIS_TELEGRAM_ALLOWED_CHAT_IDS`)
+gibt es drei Befehle. Zeiten gelten für Europe/Berlin:
+
+| Befehl | Wirkung |
+|---|---|
+| `/aufgabe 05:16 Wetterbericht für heute` | einmalige Aufgabe anlegen; auch `morgen 7:30`, `24.12. 18:00`, `in 20 min` |
+| `/aufgaben` | offene Aufgaben mit ID anzeigen |
+| `/abbrechen <ID>` | offene Aufgabe abbrechen |
+
+Jarvis bestätigt eine Aufgabe erst, wenn sie gespeichert ist, und nennt dann
+ihre 8-stellige ID. Zur fälligen Zeit läuft der Text wie eine normale
+Chat-Nachricht durch den Assistenten, und die Antwort kommt in den Chat.
+Jede Aufgabe läuft höchstens einmal. War der Server zur fälligen Zeit mehr
+als eine Stunde nicht erreichbar, meldet Jarvis die Aufgabe als verpasst,
+statt sie verspätet auszuführen. Andere Chats können keine Aufgaben anlegen.
+
 ## Budget ändern
 
 In Render `openjarvis-server` → **Environment** → **Edit**:

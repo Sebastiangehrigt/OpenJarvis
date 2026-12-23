@@ -61,6 +61,41 @@ def _resolve_allowed_tools(config: object) -> tuple[set[str], bool]:
     return allowed, True
 
 
+def _start_telegram_tasks(
+    config: object, channel_bridge: object, system: object, agent_name: str
+) -> object:
+    """Start one-off Telegram tasks (/aufgabe, /aufgaben, /abbrechen).
+
+    Only for the Telegram channel. Tasks are stored in
+    ``<config dir>/telegram_tasks.db`` and run through the same chat agent as
+    normal messages, without extra tools. Returns the service or ``None``.
+    """
+    try:
+        from openjarvis.channels.telegram import TelegramChannel
+        from openjarvis.channels.telegram_tasks import TelegramTaskService
+        from openjarvis.core.config import get_config_dir
+
+        if not isinstance(channel_bridge, TelegramChannel):
+            return None
+
+        def _run_prompt(text: str) -> str:
+            kwargs = {"context": False}
+            if agent_name and agent_name != "none":
+                kwargs["agent"] = agent_name
+            return system.ask(text, **kwargs).get("content", "")
+
+        service = TelegramTaskService(
+            channel_bridge,
+            get_config_dir() / "telegram_tasks.db",
+            run_prompt=_run_prompt,
+        )
+        service.start()
+        return service
+    except Exception as exc:
+        logger.warning("Telegram tasks unavailable: %s", type(exc).__name__)
+        return None
+
+
 def _inject_serve_tool_deps(
     tools: list,
     *,
@@ -601,7 +636,15 @@ def serve(
             audit_logger=sec.audit_logger,
             rate_limiter=sec.rate_limiter,
         )
-        _wire_system.wire_channel(channel_bridge)
+        _telegram_tasks = _start_telegram_tasks(
+            config, channel_bridge, _wire_system, channel_agent
+        )
+        if _telegram_tasks is not None:
+            _wire_system.wire_channel(
+                channel_bridge, command_handler=_telegram_tasks.handle
+            )
+        else:
+            _wire_system.wire_channel(channel_bridge)
 
     # Set up speech backend
     speech_backend = None
