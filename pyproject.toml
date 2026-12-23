@@ -55,6 +55,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# Shared coordination store (leases, delivery records) for multi-instance
+# deployments, e.g. a free Postgres. Without it a local SQLite file is used.
+coordination = ["psycopg[binary]>=3.2,<4"]
 dev = [
     "maturin>=1.12.6",
     "pytest>=8",

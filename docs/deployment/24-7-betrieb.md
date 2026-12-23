@@ -124,3 +124,48 @@ aus dem Backup wiederhergestellt wurde.
 3. Ausfall-Benachrichtigung über einen externen kostenlosen Uptime-Monitor (0 €).
 4. Bei Bedarf an echter Dauerverfügbarkeit: kleinen VPS mit systemd-Units aus `deploy/systemd/` (ca. 5 €/Monat).
 5. Dann: Tagesbriefing-Agent → Langzeitgedächtnis → Kalender/E-Mail lesend → Freigaben → TikTok-Pipeline lokal.
+
+## Schutz vor doppelten Ausführungen (Lease und Deliveries)
+
+Telegram-Aufgaben und der Agenten-Scheduler nutzen einen gemeinsamen
+Koordinationsspeicher (`openjarvis.coordination`):
+
+- **Lease:** Nur die Instanz, die die Sperre `telegram-tasks` bzw.
+  `agent-scheduler` hält, führt Aufgaben aus. Die Sperre läuft nach
+  90 Sekunden ab, wird alle 30 Sekunden erneuert und nutzt die Uhr der
+  Datenbank.
+- **Deliveries:** Vor jeder Ausführung wird ein eindeutiger Schlüssel
+  eingetragen (`telegram:<ID>:<Termin>`, `agent:<ID>:cron:<Zeit>`). Nur wer
+  ihn als Erster einträgt, führt aus; das gilt auch, wenn zwei Instanzen
+  gleichzeitig glauben, die Sperre zu halten.
+- **Speicher:** Ohne `OPENJARVIS_COORDINATION_URL` eine lokale Datei
+  `coordination.db` (schützt nur auf einem Host). Mit
+  `OPENJARVIS_COORDINATION_URL=postgresql://…` eine gemeinsame
+  Postgres-Datenbank (z. B. kostenloser Tarif eines Anbieters oder
+  selbst betrieben); dafür ist das Extra `coordination` nötig, das im
+  Docker-Image enthalten ist. Der Wert ist ein Zugangsdatum und gehört nur
+  in das Secrets-Feld des Hosters.
+- **Ausfall des Speichers:** Ist die Datenbank nicht erreichbar, wird nichts
+  ausgeführt (fail closed); der nächste Durchlauf versucht es erneut. Ist
+  eine URL gesetzt, aber der Treiber fehlt, pausieren geplante Aufgaben mit
+  einer Fehlermeldung im Log; es gibt keinen stillen Rückfall auf lokalen
+  Speicher.
+
+**Verbleibende Risiken:**
+
+- Ohne gemeinsame Datenbank (Standard) sehen sich zwei Render-Instanzen
+  während eines Deployments nicht; doppelte Erinnerungen bleiben dort
+  möglich.
+- Höchstens einmal statt mindestens einmal: Bricht der Server nach dem
+  Eintrag in `deliveries`, aber vor dem Versand ab, fällt dieser Termin aus.
+- Ist die Datenbank länger als eine Stunde weg, werden fällige Termine als
+  verpasst gemeldet statt ausgeführt.
+- Intervall-Agenten haben je Instanz leicht verschiedene Startzeiten; für sie
+  schützt vor allem die Lease, der Schlüssel nur grob (Zeitfenster).
+- Dauert ein Agentenlauf länger als die Lease (90 s), kann eine zweite
+  Instanz die Sperre übernehmen und *andere* fällige Agenten starten;
+  derselbe Cron-Termin läuft dank Deliveries trotzdem nur einmal.
+- Telegram-Polling selbst ist nicht an die Lease gebunden; bei zwei
+  Instanzen bleibt der harmlose `getUpdates`-Konflikt.
+- Die Tabelle `coordination_deliveries` wächst um einen kleinen Eintrag pro
+  Termin; ein Aufräumen alter Einträge ist noch nicht eingebaut.

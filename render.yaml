@@ -60,6 +60,13 @@ services:
       - key: OPENJARVIS_LOG_LEVEL
         value: INFO
 
+      # Optional shared coordination store (leases, delivery records) so that
+      # overlapping instances never run a task twice. A postgresql:// URL of
+      # any free Postgres; without it a local SQLite file is used. Secret:
+      # set it in the dashboard only.
+      # - key: OPENJARVIS_COORDINATION_URL
+      #   sync: false
+
       # ---- Sign-in -------------------------------------------------------
       # Your password for the web app (and the API's Bearer token). Render
       # asks for it when you create the Blueprint; use 12+ characters. The
