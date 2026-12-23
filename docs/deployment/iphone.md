@@ -190,6 +190,43 @@ Jede Aufgabe läuft höchstens einmal. War der Server zur fälligen Zeit mehr
 als eine Stunde nicht erreichbar, meldet Jarvis die Aufgabe als verpasst,
 statt sie verspätet auszuführen. Andere Chats können keine Aufgaben anlegen.
 
+### Wiederkehrende Erinnerungen über Telegram
+
+Wiederkehrende Erinnerungen werden als einfacher Text verschickt, ohne
+KI-Modell. Zeiten gelten für Europe/Berlin; Sommer- und Winterzeit werden
+automatisch berücksichtigt.
+
+| Befehl | Wirkung |
+|---|---|
+| `/wiederkehrend täglich 07:30 Tabletten` | jeden Tag |
+| `/wiederkehrend werktags 07:00 Text` | Mo bis Fr (auch `wochenende`, `mo-fr`) |
+| `/wiederkehrend wöchentlich mo,mi,fr 18:00 Text` | an bestimmten Wochentagen (auch `montags 18:00`) |
+| `/wiederkehrend monatlich 1 09:00 Text` | einmal im Monat; Tag 29–31 fällt in kürzeren Monaten auf den letzten Tag |
+| `/aufgaben` | alle offenen Aufgaben mit ID, Regel und nächstem Termin |
+| `/bearbeiten <ID> werktags 06:45 Text` | Regel, Uhrzeit und Text ändern (bei einmaligen Aufgaben: neue Zeit und Text) |
+| `/pausieren <ID>` / `/fortsetzen <ID>` | anhalten und wieder aufnehmen |
+| `/löschen <ID>` | endgültig löschen (wie `/abbrechen`) |
+
+Uhrzeiten zwischen 02:00 und 02:59 gibt es am Tag der Umstellung auf
+Sommerzeit nicht; die Erinnerung kommt dann eine Stunde später. Bei der
+Rückstellung im Herbst kommt sie nur einmal.
+
+**Grenzen bei Ausfällen:**
+
+- Jeder Termin wird nur einmal vergeben: Der nächste Termin wird
+  gespeichert, bevor die Erinnerung rausgeht. Scheitert der Versand, fällt
+  dieser eine Termin aus und wird nicht wiederholt.
+- War der Server länger als eine Stunde weg, kommt für verpasste Termine
+  eine einzige Meldung „verpasst“, danach geht es mit dem nächsten
+  regulären Termin weiter. Verpasste Termine werden nicht nachgeholt.
+- Auf Render Free wird der Speicher alle 10 Minuten und beim geordneten
+  Herunterfahren gesichert. Nach einem Absturz kann der Stand bis zu
+  10 Minuten zurückliegen; ein Termin aus diesem Zeitfenster kann dann ein
+  zweites Mal kommen.
+- Laufen kurzzeitig zwei Server (z. B. während eines Deployments), hat jeder
+  seinen eigenen Speicher; in diesem Fenster ist eine doppelte Erinnerung
+  möglich.
+
 ## Budget ändern
 
 In Render `openjarvis-server` → **Environment** → **Edit**:

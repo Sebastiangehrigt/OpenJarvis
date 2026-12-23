@@ -5,7 +5,12 @@ they work with any model (including free ones without tool calling):
 
 * ``/aufgabe <wann> <text>``: schedule a one-off task (alias ``/task``)
 * ``/aufgaben``: list the open tasks of this chat (alias ``/tasks``)
-* ``/abbrechen <id>``: cancel an open task (alias ``/cancel``)
+* ``/abbrechen <id>``: cancel an open task (aliases ``/cancel``, ``/löschen``)
+* ``/wiederkehrend <regel> <text>``: recurring reminder, see
+  :mod:`openjarvis.channels.telegram_recurrence` (aliases ``/serie``,
+  ``/repeat``); sent as plain text, never through a model
+* ``/bearbeiten <id> <zeit/regel> <text>``, ``/pausieren <id>``,
+  ``/fortsetzen <id>``
 
 ``<wann>`` is read in Europe/Berlin: ``05:16``, ``um 05:16``, ``morgen 7:30``,
 ``übermorgen 08:00``, ``24.12. 18:00``, ``24.12.2026 18:00``, ``in 20 min``,
@@ -20,6 +25,11 @@ Safety:
   ``running``) before execution; a task interrupted by a crash is not run
   again; tasks overdue by more than an hour after downtime are reported as
   missed instead of running late.
+* Recurring reminders store their next occurrence before sending, with a
+  conditional update, so each occurrence is claimed once. Limits on a crash:
+  an occurrence claimed but not yet delivered is lost (never resent), and
+  with Render backups a restore can roll the store back by up to one backup
+  interval, so an occurrence in that window may be sent again.
 * The task text is handed to the chat agent like a normal chat message; no
   extra tools, shell or system rights are granted.
 * Logs carry task IDs and exception types only, never chat IDs or task text.
@@ -35,12 +45,18 @@ import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Optional
-from zoneinfo import ZoneInfo
+
+from openjarvis.channels.telegram_recurrence import (
+    MAX_TEXT_CHARS,
+    TIMEZONE,
+    ScheduleError,
+    describe_rule,
+    next_occurrence,
+    parse_rule,
+)
 
 logger = logging.getLogger(__name__)
 
-TIMEZONE = ZoneInfo("Europe/Berlin")
-MAX_TEXT_CHARS = 1000
 MAX_OPEN_TASKS_PER_CHAT = 20
 MAX_AHEAD = timedelta(days=366)
 LATE_GRACE = timedelta(hours=1)
@@ -65,6 +81,18 @@ _COMMANDS = {
     "tasks": "list",
     "abbrechen": "cancel",
     "cancel": "cancel",
+    "löschen": "cancel",
+    "loeschen": "cancel",
+    "delete": "cancel",
+    "wiederkehrend": "recurring",
+    "serie": "recurring",
+    "repeat": "recurring",
+    "bearbeiten": "edit",
+    "edit": "edit",
+    "pausieren": "pause",
+    "pause": "pause",
+    "fortsetzen": "resume",
+    "resume": "resume",
 }
 
 USAGE = (
@@ -74,8 +102,23 @@ USAGE = (
     "/aufgabe 24.12. 18:00 Text\n"
     "/aufgabe in 20 min Text\n"
     "Anzeigen: /aufgaben · Abbrechen: /abbrechen <ID>\n"
+    "Wiederkehrend: /wiederkehrend täglich 07:30 Text\n"
     "Zeiten gelten für Europe/Berlin."
 )
+
+RECURRING_USAGE = (
+    "So legst du eine wiederkehrende Erinnerung an:\n"
+    "/wiederkehrend täglich 07:30 Text\n"
+    "/wiederkehrend werktags 07:00 Text\n"
+    "/wiederkehrend wöchentlich mo,mi,fr 18:00 Text\n"
+    "/wiederkehrend monatlich 1 09:00 Text\n"
+    "Verwalten: /aufgaben · /bearbeiten <ID> <Regel> · /pausieren <ID> · "
+    "/fortsetzen <ID> · /löschen <ID>\n"
+    "Zeiten gelten für Europe/Berlin (inkl. Sommerzeit). Wiederkehrende "
+    "Erinnerungen werden ohne KI-Modell verschickt."
+)
+
+_OPEN = "status IN ('active','paused')"
 
 _TIME = r"(?:um\s+)?(?P<h>\d{1,2})[:.](?P<m>\d{2})(?:\s*uhr)?"
 _RE_REL = re.compile(
@@ -93,10 +136,6 @@ _RE_DATE = re.compile(
     re.I | re.S,
 )
 _RE_CLOCK = re.compile(r"^" + _TIME + r"\s*(?P<rest>.*)$", re.I | re.S)
-
-
-class ScheduleError(ValueError):
-    """User-facing parse/validation error (message is German, no secrets)."""
 
 
 def _utc(dt: datetime) -> str:
@@ -162,7 +201,7 @@ def format_local(due_utc: str) -> str:
 
 
 class TelegramTaskService:
-    """Store, list, cancel and fire one-off tasks for allowlisted chats."""
+    """Store, list, edit, pause and fire tasks for allowlisted chats."""
 
     def __init__(
         self,
@@ -185,6 +224,11 @@ class TelegramTaskService:
         self._conn.row_factory = sqlite3.Row
         with self._lock:
             self._conn.execute(_SCHEMA)
+            columns = {
+                r[1] for r in self._conn.execute("PRAGMA table_info(telegram_tasks)")
+            }
+            if "rule" not in columns:  # databases from before recurring tasks
+                self._conn.execute("ALTER TABLE telegram_tasks ADD COLUMN rule TEXT")
             # At most once: a task that was running when the process died is
             # not executed again.
             self._conn.execute(
@@ -214,9 +258,27 @@ class TelegramTaskService:
         action, arg = _COMMANDS[m[1].lower()], (m[2] or "").strip()
         if action == "create":
             return self._create(chat_id, arg)
+        if action == "recurring":
+            return self._create_recurring(chat_id, arg)
         if action == "list":
             return self._list(chat_id)
+        if action == "edit":
+            return self._edit(chat_id, arg)
+        if action in ("pause", "resume"):
+            return self._set_paused(chat_id, arg, action == "pause")
         return self._cancel(chat_id, arg)
+
+    @staticmethod
+    def _valid_id(task_id: str) -> bool:
+        return bool(re.fullmatch(r"[0-9a-f]{8}", task_id.lower()))
+
+    def _get_open(self, chat_id: str, task_id: str) -> Optional[sqlite3.Row]:
+        with self._lock:
+            return self._conn.execute(
+                "SELECT id, text, due_utc, status, rule FROM telegram_tasks "
+                f"WHERE id=? AND chat_id=? AND {_OPEN}",
+                (task_id.lower(), chat_id),
+            ).fetchone()
 
     def _create(self, chat_id: str, arg: str) -> str:
         if not arg:
@@ -229,8 +291,7 @@ class TelegramTaskService:
         try:
             with self._lock:
                 (open_count,) = self._conn.execute(
-                    "SELECT COUNT(*) FROM telegram_tasks "
-                    "WHERE chat_id=? AND status='active'",
+                    f"SELECT COUNT(*) FROM telegram_tasks WHERE chat_id=? AND {_OPEN}",
                     (chat_id,),
                 ).fetchone()
                 if open_count >= MAX_OPEN_TASKS_PER_CHAT:
@@ -265,16 +326,138 @@ class TelegramTaskService:
     def _list(self, chat_id: str) -> str:
         with self._lock:
             rows = self._conn.execute(
-                "SELECT id, text, due_utc FROM telegram_tasks "
-                "WHERE chat_id=? AND status='active' ORDER BY due_utc",
+                "SELECT id, text, due_utc, status, rule FROM telegram_tasks "
+                f"WHERE chat_id=? AND {_OPEN} ORDER BY due_utc",
                 (chat_id,),
             ).fetchall()
         if not rows:
             return "Keine offenen Aufgaben."
-        lines = [
-            f"{r['id']} · {format_local(r['due_utc'])} · {r['text'][:80]}" for r in rows
-        ]
+        lines = []
+        for r in rows:
+            when = format_local(r["due_utc"])
+            if r["rule"]:
+                when = f"{describe_rule(r['rule'])}, nächste {when}"
+            paused = " · ⏸ pausiert" if r["status"] == "paused" else ""
+            lines.append(f"{r['id']} · {when}{paused} · {r['text'][:80]}")
         return "Offene Aufgaben (Europe/Berlin):\n" + "\n".join(lines)
+
+    def _create_recurring(self, chat_id: str, arg: str) -> str:
+        if not arg:
+            return RECURRING_USAGE
+        now = self._clock()
+        try:
+            rule, text = parse_rule(arg)
+            due = next_occurrence(rule, now)
+        except ScheduleError as exc:
+            return f"❌ {exc}\n\n{RECURRING_USAGE}"
+        try:
+            with self._lock:
+                (open_count,) = self._conn.execute(
+                    f"SELECT COUNT(*) FROM telegram_tasks WHERE chat_id=? AND {_OPEN}",
+                    (chat_id,),
+                ).fetchone()
+                if open_count >= MAX_OPEN_TASKS_PER_CHAT:
+                    return (
+                        f"❌ Es sind bereits {MAX_OPEN_TASKS_PER_CHAT} Aufgaben "
+                        "offen. Lösche zuerst eine."
+                    )
+                task_id = secrets.token_hex(4)
+                self._conn.execute(
+                    "INSERT INTO telegram_tasks "
+                    "(id, chat_id, text, due_utc, status, created_utc, rule) "
+                    "VALUES (?, ?, ?, ?, 'active', ?, ?)",
+                    (task_id, chat_id, text, _utc(due), _utc(now), rule),
+                )
+                self._conn.commit()
+                row = self._conn.execute(
+                    "SELECT due_utc, rule FROM telegram_tasks "
+                    "WHERE id=? AND chat_id=? AND status='active'",
+                    (task_id, chat_id),
+                ).fetchone()
+        except Exception as exc:
+            logger.warning("Telegram task could not be saved: %s", type(exc).__name__)
+            return "❌ Die Erinnerung konnte nicht gespeichert werden."
+        if row is None:
+            return "❌ Die Erinnerung konnte nicht gespeichert werden."
+        logger.info("Telegram recurring task %s scheduled", task_id)
+        return (
+            f"✅ Erinnerung {task_id} gespeichert: {describe_rule(row['rule'])} "
+            f"(Europe/Berlin), nächste {format_local(row['due_utc'])}:\n{text}"
+        )
+
+    def _edit(self, chat_id: str, arg: str) -> str:
+        task_id, _, spec = arg.partition(" ")
+        if not self._valid_id(task_id) or not spec.strip():
+            return "❌ Bitte so ändern: /bearbeiten <ID> <neue Zeit/Regel> <Text>"
+        row = self._get_open(chat_id, task_id)
+        if row is None:
+            return f"❌ Keine offene Aufgabe {task_id} gefunden."
+        now = self._clock()
+        try:
+            if row["rule"]:
+                rule, text = parse_rule(spec)
+                due = next_occurrence(rule, now)
+            else:
+                rule = None
+                due, text = parse_when(spec, now)
+        except ScheduleError as exc:
+            usage = RECURRING_USAGE if row["rule"] else USAGE
+            return f"❌ {exc}\n\n{usage}"
+        with self._lock:
+            cur = self._conn.execute(
+                "UPDATE telegram_tasks SET text=?, due_utc=?, rule=? "
+                f"WHERE id=? AND chat_id=? AND {_OPEN}",
+                (text, _utc(due), rule, row["id"], chat_id),
+            )
+            self._conn.commit()
+        if cur.rowcount != 1:
+            return f"❌ Keine offene Aufgabe {task_id} gefunden."
+        logger.info("Telegram task %s edited", row["id"])
+        when = format_local(_utc(due))
+        if rule:
+            when = f"{describe_rule(rule)}, nächste {when}"
+        paused = " (pausiert)" if row["status"] == "paused" else ""
+        return f"✏️ Aufgabe {row['id']} geändert{paused}: {when}\n{text}"
+
+    def _set_paused(self, chat_id: str, task_id: str, pause: bool) -> str:
+        if not self._valid_id(task_id):
+            verb = "pausieren" if pause else "fortsetzen"
+            return f"❌ Bitte die 8-stellige Aufgaben-ID angeben: /{verb} <ID>"
+        row = self._get_open(chat_id, task_id)
+        if row is None:
+            return f"❌ Keine offene Aufgabe {task_id} gefunden."
+        now = self._clock()
+        if pause:
+            sql, params = (
+                "UPDATE telegram_tasks SET status='paused' "
+                "WHERE id=? AND chat_id=? AND status='active'",
+                (row["id"], chat_id),
+            )
+        else:
+            if row["rule"]:
+                due = next_occurrence(row["rule"], now)
+            else:
+                due = datetime.fromisoformat(row["due_utc"])
+                if due <= now:
+                    return (
+                        f"❌ Der Zeitpunkt von {row['id']} ist vorbei. "
+                        "Ändere ihn mit /bearbeiten."
+                    )
+            sql, params = (
+                "UPDATE telegram_tasks SET status='active', due_utc=? "
+                "WHERE id=? AND chat_id=? AND status='paused'",
+                (_utc(due), row["id"], chat_id),
+            )
+        with self._lock:
+            cur = self._conn.execute(sql, params)
+            self._conn.commit()
+        if cur.rowcount != 1:
+            state = "aktiv" if pause else "nicht pausiert"
+            return f"ℹ️ Aufgabe {row['id']} ist bereits {state}."
+        logger.info("Telegram task %s %s", row["id"], "paused" if pause else "resumed")
+        if pause:
+            return f"⏸ Aufgabe {row['id']} pausiert."
+        return f"▶️ Aufgabe {row['id']} fortgesetzt, nächste {format_local(_utc(due))}."
 
     def _cancel(self, chat_id: str, task_id: str) -> str:
         if not re.fullmatch(r"[0-9a-f]{8}", task_id.lower()):
@@ -282,7 +465,7 @@ class TelegramTaskService:
         with self._lock:
             cur = self._conn.execute(
                 "UPDATE telegram_tasks SET status='cancelled', finished_utc=? "
-                "WHERE id=? AND chat_id=? AND status='active'",
+                f"WHERE id=? AND chat_id=? AND {_OPEN}",
                 (_utc(self._clock()), task_id.lower(), chat_id),
             )
             self._conn.commit()
@@ -326,12 +509,15 @@ class TelegramTaskService:
         now = self._clock()
         with self._lock:
             due = self._conn.execute(
-                "SELECT id, chat_id, text, due_utc FROM telegram_tasks "
+                "SELECT id, chat_id, text, due_utc, rule FROM telegram_tasks "
                 "WHERE status='active' AND due_utc <= ? ORDER BY due_utc",
                 (_utc(now),),
             ).fetchall()
         claimed = 0
         for row in due:
+            if row["rule"]:
+                claimed += self._fire_recurring(row, now)
+                continue
             if not self._claim(row["id"]):
                 continue  # already taken: never run twice
             claimed += 1
@@ -365,6 +551,44 @@ class TelegramTaskService:
             self._finish(task_id, "done" if ok else "failed")
             logger.info("Telegram task %s %s", task_id, "done" if ok else "failed")
         return claimed
+
+    def _fire_recurring(self, row: sqlite3.Row, now: datetime) -> int:
+        """Send one occurrence of a recurring reminder (no model call).
+
+        The next occurrence is stored *before* sending, with a conditional
+        update on the old due time, so each occurrence is claimed by exactly
+        one poller. If delivery then fails, that occurrence is lost rather
+        than sent twice.
+        """
+        task_id, chat_id = row["id"], row["chat_id"]
+        try:
+            nxt = next_occurrence(row["rule"], now)
+        except ScheduleError:
+            logger.warning("Telegram task %s has an invalid rule", task_id)
+            return 0
+        with self._lock:
+            cur = self._conn.execute(
+                "UPDATE telegram_tasks SET due_utc=? "
+                "WHERE id=? AND status='active' AND due_utc=?",
+                (_utc(nxt), task_id, row["due_utc"]),
+            )
+            self._conn.commit()
+        if cur.rowcount != 1:
+            return 0  # another poller took this occurrence
+        if now - datetime.fromisoformat(row["due_utc"]) > LATE_GRACE:
+            self._send(
+                chat_id,
+                f"⚠️ Erinnerung {task_id} für {format_local(row['due_utc'])} wurde "
+                "verpasst (Server war nicht erreichbar):\n"
+                f"{row['text']}\nNächste: {format_local(_utc(nxt))}",
+            )
+            logger.warning("Telegram recurring task %s missed", task_id)
+            return 1
+        ok = self._send(chat_id, f"🔔 Erinnerung {task_id}:\n{row['text']}")
+        logger.info(
+            "Telegram recurring task %s %s", task_id, "sent" if ok else "failed"
+        )
+        return 1
 
     def _loop(self) -> None:
         while not self._stop.is_set():
