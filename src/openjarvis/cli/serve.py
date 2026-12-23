@@ -752,7 +752,10 @@ def serve(
             agent_scheduler.start()
             console.print("  Scheduler: [cyan]active[/cyan]")
         except Exception as exc:
-            logger.debug("Agent scheduler init failed: %s", exc)
+            # Visible at the default level: without a scheduler no cron or
+            # interval agent ever runs. Type only; messages may hold paths.
+            logger.warning("Agent scheduler init failed: %s", type(exc).__name__)
+            logger.debug("Agent scheduler init failure detail", exc_info=True)
 
     # --- Channel Gateway: API key, sessions, ChannelBridge ---
     import os as _os

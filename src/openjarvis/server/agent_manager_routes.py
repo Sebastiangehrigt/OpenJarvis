@@ -35,6 +35,30 @@ _MEMORY_BACKEND_LOCK_SETUP = threading.Lock()
 _MCP_LOCK_SETUP = threading.Lock()
 
 
+def _sync_agent_schedule(app_state: Any, agent: Optional[Dict[str, Any]]) -> None:
+    """Keep the running scheduler in step with an agent's stored schedule.
+
+    Agents created, edited, instantiated or archived at runtime must be
+    (re)registered; otherwise a new or changed cron/interval only takes
+    effect after a server restart.
+    """
+    scheduler = getattr(app_state, "agent_scheduler", None)
+    if scheduler is None or not agent:
+        return
+    agent_id = agent.get("id")
+    if not agent_id:
+        return
+    sched_type = (agent.get("config") or {}).get("schedule_type", "manual")
+    status = agent.get("status")
+    try:
+        if sched_type in ("cron", "interval") and status not in ("archived", "error"):
+            scheduler.register_agent(agent_id)
+        else:
+            scheduler.deregister_agent(agent_id)
+    except Exception as exc:  # bad cron/timezone must not break the request
+        logger.warning("Could not schedule agent %s: %s", agent_id, type(exc).__name__)
+
+
 def _get_runtime_event_bus(runtime: Any = None) -> Any:
     """Return the server-owned event bus, falling back outside app runtimes."""
 
@@ -1668,11 +1692,9 @@ def create_agent_manager_router(
                 name=req.name, agent_type=req.agent_type, config=req.config
             )
 
-        # Register with scheduler if cron/interval
-        scheduler = getattr(request.app.state, "agent_scheduler", None)
-        sched_type = (req.config or {}).get("schedule_type", "manual")
-        if scheduler and sched_type in ("cron", "interval"):
-            scheduler.register_agent(agent["id"])
+        # Register with the scheduler; uses the stored config, so a
+        # template's schedule counts too, not only the request overrides.
+        _sync_agent_schedule(request.app.state, manager.get_agent(agent["id"]))
 
         return agent
 
@@ -1684,7 +1706,7 @@ def create_agent_manager_router(
         return agent
 
     @agents_router.patch("/{agent_id}")
-    async def update_agent(agent_id: str, req: UpdateAgentRequest):
+    async def update_agent(agent_id: str, req: UpdateAgentRequest, request: Request):
         if not manager.get_agent(agent_id):
             raise HTTPException(status_code=404, detail="Agent not found")
         kwargs: Dict[str, Any] = {}
@@ -1694,13 +1716,17 @@ def create_agent_manager_router(
             kwargs["agent_type"] = req.agent_type
         if req.config is not None:
             kwargs["config"] = req.config
-        return manager.update_agent(agent_id, **kwargs)
+        updated = manager.update_agent(agent_id, **kwargs)
+        if req.config is not None:
+            _sync_agent_schedule(request.app.state, manager.get_agent(agent_id))
+        return updated
 
     @agents_router.delete("/{agent_id}")
-    async def delete_agent(agent_id: str):
+    async def delete_agent(agent_id: str, request: Request):
         if not manager.get_agent(agent_id):
             raise HTTPException(status_code=404, detail="Agent not found")
         manager.delete_agent(agent_id)
+        _sync_agent_schedule(request.app.state, manager.get_agent(agent_id))
         return {"status": "archived"}
 
     @agents_router.post("/{agent_id}/pause")
@@ -2332,8 +2358,14 @@ def create_agent_manager_router(
         return {"templates": AgentManager.list_templates()}
 
     @templates_router.post("/{template_id}/instantiate")
-    async def instantiate_template(template_id: str, req: CreateAgentRequest):
-        return manager.create_from_template(template_id, req.name, overrides=req.config)
+    async def instantiate_template(
+        template_id: str, req: CreateAgentRequest, request: Request
+    ):
+        agent = manager.create_from_template(
+            template_id, req.name, overrides=req.config
+        )
+        _sync_agent_schedule(request.app.state, manager.get_agent(agent["id"]))
+        return agent
 
     # ── Global agent endpoints ───────────────────────────────
 
