@@ -252,6 +252,30 @@ einmal gesendet; scheitert der Versand, wird sie nicht wiederholt. Fristen,
 die mehr als einen Tag abgelaufen sind, werden still geschlossen (z. B. nach
 einem längeren Serverausfall). Für Ausfälle und mehrere Instanzen gelten
 dieselben Grenzen wie bei den Aufgaben (siehe 24/7-Betrieb).
+### Sprachnachrichten (optional, offline)
+
+Jarvis kann deutsche Sprachnachrichten verstehen und zusätzlich zur
+Textantwort mit einer Sprachnachricht antworten. Alles läuft offline auf dem
+Server: faster-whisper erkennt die Sprache, Piper spricht mit einer
+deutschen Stimme (`de_DE-thorsten-medium`). Es fallen keine API-Kosten an.
+Jarvis verarbeitet nur Sprachnachrichten, die du schickst; ein Mikrofon wird
+nie abgehört.
+
+Einschalten (beides nötig):
+
+1. Image mit Sprachpaket bauen: Build-Argument `OPENJARVIS_VOICE_EXTRA=1`
+   (macht das Image etwa 150 MB größer; Piper steht unter GPL-3.0).
+2. Umgebungsvariable `OPENJARVIS_VOICE=1`. Optional:
+   `OPENJARVIS_STT_MODEL` (Standard `tiny`; `base` ist genauer, braucht
+   mehr RAM) und `OPENJARVIS_TTS_VOICE` (z. B. `de_DE-kerstin-low`).
+
+Grenzen auf Render Free (512 MB RAM, wenig CPU): Sprachnachrichten bis
+2 Minuten, gesprochene Antworten bis etwa 600 Zeichen, ein Sprachauftrag
+gleichzeitig. Die Modelle (zusammen etwa 140 MB) werden beim ersten Einsatz
+geladen; die erste Antwort kann deshalb deutlich länger dauern, und nach
+jedem Neustart wird erneut geladen. Schlägt etwas fehl, antwortet Jarvis
+als Text. Ohne `OPENJARVIS_VOICE` bleibt alles wie bisher; Sprachnachrichten
+werden dann mit dem Hinweis beantwortet, als Text zu schreiben.
 
 ## Budget ändern
 

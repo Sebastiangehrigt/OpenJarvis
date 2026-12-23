@@ -17,6 +17,10 @@ RUN VITE_SUPABASE_ANON_KEY="${OPENJARVIS_LEADERBOARD_PUBLIC_ANON}" npm run build
 
 # Stage 2: Build Python package
 FROM python:3.12.16-slim-bookworm@sha256:935c3c5b12357a7e10caa9c1e6ca5692344d97cf229832ef584be2cec9fc03df AS builder
+# Optional offline German voice notes for Telegram (+~150 MB image, Piper is
+# GPL-3.0). Build with --build-arg OPENJARVIS_VOICE_EXTRA=1 and run with
+# OPENJARVIS_VOICE=1; empty (default) keeps the image text-only.
+ARG OPENJARVIS_VOICE_EXTRA=
 
 RUN apt-get update && \
     apt-get install -y --no-install-recommends build-essential ca-certificates curl && \
@@ -40,7 +44,7 @@ WORKDIR /app
 # OpenAI client (also used for OpenRouter) is already a core dependency.
 COPY pyproject.toml uv.lock README.md ./
 RUN pip install --no-cache-dir uv && \
-    uv export --frozen --no-dev --extra server --extra inference-google --extra coordination --no-emit-project > requirements.txt && \
+    uv export --frozen --no-dev --extra server --extra inference-google --extra coordination ${OPENJARVIS_VOICE_EXTRA:+--extra telegram-voice} --no-emit-project > requirements.txt && \
     uv pip install --system --no-deps -r requirements.txt && \
     uv pip install --system --no-deps "maturin>=1.12.6,<2"
 

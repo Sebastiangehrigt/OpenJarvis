@@ -78,6 +78,23 @@ def _coordination_store() -> object:
     return _COORDINATION_STORE[0]
 
 
+def _enable_telegram_voice(channel_bridge: object) -> None:
+    """Turn on German voice notes for Telegram when OPENJARVIS_VOICE=1."""
+    try:
+        from openjarvis.channels.telegram import TelegramChannel
+        from openjarvis.channels.telegram_voice import TelegramVoice
+        from openjarvis.core.config import get_config_dir
+
+        if not isinstance(channel_bridge, TelegramChannel):
+            return
+        voice = TelegramVoice.from_env(get_config_dir())
+        if voice is not None:
+            channel_bridge.set_voice(voice)
+            logger.info("Telegram voice notes enabled")
+    except Exception as exc:
+        logger.warning("Telegram voice unavailable: %s", type(exc).__name__)
+
+
 def _start_telegram_tasks(
     config: object, channel_bridge: object, system: object, agent_name: str
 ) -> object:
@@ -658,6 +675,7 @@ def serve(
             audit_logger=sec.audit_logger,
             rate_limiter=sec.rate_limiter,
         )
+        _enable_telegram_voice(channel_bridge)
         _telegram_tasks = _start_telegram_tasks(
             config, channel_bridge, _wire_system, channel_agent
         )
