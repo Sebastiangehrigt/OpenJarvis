@@ -227,6 +227,32 @@ Rückstellung im Herbst kommt sie nur einmal.
   seinen eigenen Speicher; in diesem Fenster ist eine doppelte Erinnerung
   möglich.
 
+### Fristen und Termine mit proaktiven Erinnerungen
+
+Jarvis meldet sich bei Fristen von selbst, ohne KI-Modell und ohne Kosten:
+
+- `/frist morgen 14:00 Steuererklärung abgeben` legt eine Frist an
+  (auch `/termin`). Priorität mit `!niedrig`, `!normal` (Standard), `!hoch`
+  oder `!dringend`, z. B. `/frist 24.12. 18:00 !hoch Geschenke abholen`.
+- Jarvis schickt eine Vorab-Erinnerung und eine zweite kurz vor dem Termin:
+  niedrig 1 Tag / 30 Min., normal 1 Tag / 1 Std., hoch 2 Tage / 2 Std.,
+  dringend 3 Tage / 2 Std. vorher. Ist die Frist näher, entfällt die erste.
+- `/erledigt <ID>`: danach kommt keine Erinnerung mehr.
+  `/fristen` zeigt alle offenen Fristen; sie erscheinen auch unter
+  `/aufgaben`. `/löschen <ID>` entfernt eine Frist.
+- `/ruhezeit 22:00-07:00` (oder `aus`): Erinnerungen in der Ruhezeit kommen
+  zum Ende der Ruhezeit, oder kurz vor ihrem Beginn, wenn die Frist sonst
+  vorbei wäre. `!dringend` kommt immer. Einmalige und wiederkehrende
+  Aufgaben kommen weiterhin genau zur gewählten Zeit.
+- `/name Sebastian` legt die persönliche Ansprache fest (alternativ die
+  Umgebungsvariable `OPENJARVIS_USER_NAME`).
+
+Grenzen: Jede Erinnerung wird vor dem Versand fest vergeben und höchstens
+einmal gesendet; scheitert der Versand, wird sie nicht wiederholt. Fristen,
+die mehr als einen Tag abgelaufen sind, werden still geschlossen (z. B. nach
+einem längeren Serverausfall). Für Ausfälle und mehrere Instanzen gelten
+dieselben Grenzen wie bei den Aufgaben (siehe 24/7-Betrieb).
+
 ## Budget ändern
 
 In Render `openjarvis-server` → **Environment** → **Edit**:

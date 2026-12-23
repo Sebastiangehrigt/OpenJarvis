@@ -11,6 +11,9 @@ they work with any model (including free ones without tool calling):
   ``/repeat``); sent as plain text, never through a model
 * ``/bearbeiten <id> <zeit/regel> <text>``, ``/pausieren <id>``,
   ``/fortsetzen <id>``
+* Deadlines with proactive reminders, quiet hours and priorities
+  (``/frist``, ``/erledigt``, ``/fristen``, ``/ruhezeit``, ``/name``), see
+  :mod:`openjarvis.channels.telegram_deadlines`
 
 ``<wann>`` is read in Europe/Berlin: ``05:16``, ``um 05:16``, ``morgen 7:30``,
 ``übermorgen 08:00``, ``24.12. 18:00``, ``24.12.2026 18:00``, ``in 20 min``,
@@ -46,6 +49,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Optional
 
+from openjarvis.channels.telegram_deadlines import COMMANDS as _DEADLINE_COMMANDS
+from openjarvis.channels.telegram_deadlines import DeadlineReminders
 from openjarvis.channels.telegram_recurrence import (
     MAX_TEXT_CHARS,
     TIMEZONE,
@@ -103,6 +108,7 @@ USAGE = (
     "/aufgabe in 20 min Text\n"
     "Anzeigen: /aufgaben · Abbrechen: /abbrechen <ID>\n"
     "Wiederkehrend: /wiederkehrend täglich 07:30 Text\n"
+    "Frist mit Erinnerungen: /frist morgen 14:00 !hoch Text\n"
     "Zeiten gelten für Europe/Berlin."
 )
 
@@ -243,6 +249,15 @@ class TelegramTaskService:
                 (_utc(self._clock()),),
             )
             self._conn.commit()
+        self.deadlines = DeadlineReminders(
+            self._conn,
+            self._lock,
+            clock=self._clock,
+            send=self._send,
+            claim_global=self._claim_global,
+            parse_when=parse_when,
+            format_local=format_local,
+        )
 
     # -- chat commands -----------------------------------------------------
 
@@ -256,11 +271,15 @@ class TelegramTaskService:
         """Return a reply for a task command, or ``None`` for other messages."""
         content = (getattr(cm, "content", "") or "").strip()
         m = re.match(r"^/(\w+)(?:@\w+)?(?:\s+(.*))?$", content, re.S)
-        if not m or m[1].lower() not in _COMMANDS:
+        command = m[1].lower() if m else ""
+        if command not in _COMMANDS and command not in _DEADLINE_COMMANDS:
             return None
         chat_id = str(getattr(cm, "conversation_id", "") or "")
         if not self._allowed(chat_id):
             return "Aufgaben sind nur in freigegebenen Chats verfügbar."
+        if command in _DEADLINE_COMMANDS:
+            arg = (m[2] or "").strip()
+            return self.deadlines.handle(chat_id, _DEADLINE_COMMANDS[command], arg)
         action, arg = _COMMANDS[m[1].lower()], (m[2] or "").strip()
         if action == "create":
             return self._create(chat_id, arg)
@@ -336,8 +355,9 @@ class TelegramTaskService:
                 f"WHERE chat_id=? AND {_OPEN} ORDER BY due_utc",
                 (chat_id,),
             ).fetchall()
+        deadlines = self.deadlines.list_text(chat_id)
         if not rows:
-            return "Keine offenen Aufgaben."
+            return deadlines or "Keine offenen Aufgaben."
         lines = []
         for r in rows:
             when = format_local(r["due_utc"])
@@ -345,7 +365,8 @@ class TelegramTaskService:
                 when = f"{describe_rule(r['rule'])}, nächste {when}"
             paused = " · ⏸ pausiert" if r["status"] == "paused" else ""
             lines.append(f"{r['id']} · {when}{paused} · {r['text'][:80]}")
-        return "Offene Aufgaben (Europe/Berlin):\n" + "\n".join(lines)
+        text = "Offene Aufgaben (Europe/Berlin):\n" + "\n".join(lines)
+        return f"{text}\n\n{deadlines}" if deadlines else text
 
     def _create_recurring(self, chat_id: str, arg: str) -> str:
         if not arg:
@@ -476,6 +497,9 @@ class TelegramTaskService:
             )
             self._conn.commit()
         if cur.rowcount != 1:
+            if self.deadlines.cancel(chat_id, task_id):
+                logger.info("Telegram deadline %s cancelled", task_id.lower())
+                return f"🗑️ Frist {task_id.lower()} gelöscht."
             return f"❌ Keine offene Aufgabe {task_id} gefunden."
         logger.info("Telegram task %s cancelled", task_id.lower())
         return f"🗑️ Aufgabe {task_id.lower()} abgebrochen."
@@ -581,6 +605,7 @@ class TelegramTaskService:
             ok = self._send(chat_id, message)
             self._finish(task_id, "done" if ok else "failed")
             logger.info("Telegram task %s %s", task_id, "done" if ok else "failed")
+        claimed += self.deadlines.run_due(now)
         return claimed
 
     def _fire_recurring(self, row: sqlite3.Row, now: datetime) -> int:
