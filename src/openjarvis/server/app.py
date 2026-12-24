@@ -509,7 +509,11 @@ def create_app(
         try:
             app.include_router(
                 create_inbox_router(
-                    inbox_origin, inbox_key, get_config_dir() / "dashboard_inbox.db"
+                    inbox_origin,
+                    inbox_key,
+                    get_config_dir() / "dashboard_inbox.db",
+                    team_enabled=os.environ.get("OPENJARVIS_DASHBOARD_TEAM_ENABLED")
+                    == "1",
                 )
             )
         except Exception as exc:

@@ -16,6 +16,8 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
+from openjarvis.server.dashboard_team import MAX_AGENTS, MAX_JOBS, WORKFLOWS, run_team
+
 PREFIX = "/dashboard-inbox/v1"
 MAX_BODY_BYTES = 8192
 MAX_TITLE = 120
@@ -101,6 +103,11 @@ class Inbox:
             con.execute(
                 "CREATE TABLE IF NOT EXISTS inbox_results (task_id TEXT PRIMARY KEY, "
                 "kind TEXT NOT NULL, result TEXT NOT NULL, prepared_at TEXT NOT NULL)"
+            )
+            con.execute(
+                "CREATE TABLE IF NOT EXISTS inbox_team_runs (task_id TEXT NOT NULL, "
+                "workflow TEXT NOT NULL, report TEXT NOT NULL, "
+                "PRIMARY KEY (task_id, workflow))"
             )
             con.commit()
         finally:
@@ -198,9 +205,41 @@ class Inbox:
         finally:
             con.close()
 
+    def team(self, task_id, workflow, execute=False):
+        """One bounded run per task/workflow; atomic, idempotent and explicit."""
+        con = self._connect()
+        try:
+            if execute:
+                con.execute("BEGIN IMMEDIATE")
+            row = con.execute("SELECT * FROM inbox WHERE id=?", (task_id,)).fetchone()
+            if not row:
+                return {"error": "not_found"}, 404
+            saved = con.execute(
+                "SELECT report FROM inbox_team_runs WHERE task_id=? AND workflow=?",
+                (task_id, workflow),
+            ).fetchone()
+            if saved:
+                return json.loads(saved["report"]), 200
+            if not execute:
+                return {"error": "not_found"}, 404
+            report = run_team(row["title"], row["description"], workflow)
+            report["id"] = task_id
+            report["finished_at"] = datetime.now(timezone.utc).isoformat(
+                timespec="seconds"
+            )
+            con.execute(
+                "INSERT INTO inbox_team_runs VALUES (?, ?, ?)",
+                (task_id, workflow, json.dumps(report, ensure_ascii=False)),
+            )
+            con.commit()
+            return report, 201
+        finally:
+            con.close()
+
     def delete(self, task_id):
         con = self._connect()
         try:
+            con.execute("DELETE FROM inbox_team_runs WHERE task_id=?", (task_id,))
             con.execute("DELETE FROM inbox_results WHERE task_id=?", (task_id,))
             con.execute("DELETE FROM inbox WHERE id=?", (task_id,))
             con.commit()
@@ -256,7 +295,7 @@ def local_result(title: str, description: str, kind: str) -> str:
     )
 
 
-def create_router(origin: str, scoped_key: str, db_path):
+def create_router(origin: str, scoped_key: str, db_path, *, team_enabled=False):
     """Separate prefix outside broad API-key auth; every handler has scoped auth.
 
     Exact Origin is a defence in depth, not the authentication mechanism.
@@ -283,6 +322,15 @@ def create_router(origin: str, scoped_key: str, db_path):
                 "ai_execution": False,
                 "automatic_execution": False,
                 "local_templates": list(LOCAL_TEMPLATES),
+                **(
+                    {
+                        "team_workflows": list(WORKFLOWS),
+                        "team_limits": {"agents": MAX_AGENTS, "jobs": MAX_JOBS},
+                        "team_requires_explicit_start": True,
+                    }
+                    if team_enabled
+                    else {}
+                ),
             }
         )
 
@@ -345,6 +393,22 @@ def create_router(origin: str, scoped_key: str, db_path):
         except sqlite3.Error:
             return _response({"error": "storage_unavailable"}, 503)
         return _response(result, status)
+
+    if team_enabled:
+
+        @router.api_route("/tasks/{task_id}/team/{workflow}", methods=["GET", "POST"])
+        async def team(req: Request, task_id: str, workflow: str):
+            if not authorized(req):
+                return _response({"error": "unauthorized"}, 401)
+            if not _id(task_id) or workflow not in WORKFLOWS:
+                return _response({"error": "invalid_input"}, 400)
+            try:
+                result, status = await run_in_threadpool(
+                    store.team, task_id, workflow, req.method == "POST"
+                )
+            except sqlite3.Error:
+                return _response({"error": "storage_unavailable"}, 503)
+            return _response(result, status)
 
     @router.delete("/tasks/{task_id}")
     async def delete(req: Request, task_id: str):
