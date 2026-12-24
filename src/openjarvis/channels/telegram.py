@@ -534,6 +534,18 @@ class TelegramChannel(BaseChannel):
                             cm.conversation_id,
                         )
                         return
+                if not is_voice:
+                    from openjarvis.channels.personal_team import (
+                        intercept_telegram_team,
+                    )
+
+                    if await intercept_telegram_team(
+                        msg,
+                        cm.content,
+                        allowed_chat_ids=self.outbound_allowlist(),
+                        enabled=os.environ.get("OPENJARVIS_PERSONAL_TEAM") == "1",
+                    ):
+                        return
                 if is_voice:
                     # Only after the allowlist check: unlisted chats never
                     # cause a download or a model run.

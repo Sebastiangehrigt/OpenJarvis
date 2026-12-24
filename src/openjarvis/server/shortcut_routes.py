@@ -315,6 +315,29 @@ class ShortcutService:
                 self._inflight.discard(key)
 
     def _run(self, text: str) -> str:
+        from openjarvis.channels.personal_team import (
+            handle_team_command,
+            spoken_team_command,
+        )
+
+        team_command = spoken_team_command(text)
+        if team_command is not None:
+            # The router already authenticated the device, and process()
+            # supplies deduplication. Use the normal request quota, but never
+            # consume model quota or call self._ask for a team request.
+            limit = self._take_quota(agent=False)
+            if limit:
+                return limit
+            reply = handle_team_command(
+                team_command,
+                allowed=True,
+                enabled=os.environ.get("OPENJARVIS_PERSONAL_TEAM") == "1",
+            )
+            # Do not read the technical delegation trace aloud.
+            result = (reply or "Team-Auftrag nicht verfügbar.").split(
+                "\n\nAgenten (", 1
+            )[0]
+            return f"{self.address}, " + ". ".join(result.splitlines())
         command = to_command(text)
         limit = self._take_quota(agent=command is None)
         if limit:
