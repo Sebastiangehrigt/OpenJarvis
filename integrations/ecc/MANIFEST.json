@@ -1,0 +1,27 @@
+{
+  "source": "https://github.com/affaan-m/ECC",
+  "commit": "88e768f5966094ce7ee163d205ce61c0a566ae31",
+  "license": "MIT (vendor/LICENSE; context-and-decisions: own MIT LICENSE)",
+  "files": {
+    "LICENSE": "326146379f01bb137c0a5d3c54770c1aa31076705c8b88a7f6b26a460f6221b2",
+    "agents/code-explorer.md": "3dbb33769147f6c7ffb739c550b7b8867e1b8ea84f1179197fdbc3028dc34fb7",
+    "agents/fastapi-reviewer.md": "d8704e52fda045fa72cfc51de7937aa4e313b2161279ff8e11d878f6ab8a0d81",
+    "agents/pr-test-analyzer.md": "5432aaf7e5fcb0813ac21828382971cc00f17d56ee95eac6d0ce180fc5d58016",
+    "agents/python-reviewer.md": "d2180b115f5840383268c13d5d075b0541fe7ef2a1ac8ecd5d835266ca1b27ce",
+    "agents/security-reviewer.md": "285c033ab314238631bb3c7c5d30c7613d41ca09efe241c693cedfb9a018f290",
+    "agents/silent-failure-hunter.md": "e5e2094c6f50cc515a77376331c78e4955d5ff16c7a0e5d8f6edec692b7ebd8d",
+    "skills/agent-introspection-debugging/SKILL.md": "0cdbfe3c822ff50d21df8cd0e20c72407a6f5658089edc0e96e79a03927cb956",
+    "skills/agent-security-hardening/SKILL.md": "0e0895ada90aa8fa085e4257961ebe15f2dff43b843785b1533d4c731186ad81",
+    "skills/context-and-decisions/LICENSE": "0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5",
+    "skills/context-and-decisions/SKILL.md": "b48edce72b47828fed94d7836237566e1b46f464050a799728b0cb7e41f11267",
+    "skills/context-and-decisions/references/source.md": "8ccc04835bd5992a9fff2f8a8aa3a06d2d3a1403c510c13883da56c35fd7f06e",
+    "skills/context-and-decisions/templates/context.example.md": "97218e527f3b86be7423276409dd04c342c47a845df02da78ef4bbae8e02198b",
+    "skills/context-budget/SKILL.md": "793d51ac6639a466213800c228189a48b102c88d7cfb5b0651baa3480a577206",
+    "skills/fastapi-patterns/SKILL.md": "3ad1bb7ce5d48722d41504e4b84bbc2c9898e9accc1e5a659ec0418be11b4553",
+    "skills/python-testing/SKILL.md": "8f8c24020abbf953727c5995abce8aabeb28d2a593cbc39b7e5de36cf5002abd",
+    "skills/security-review/SKILL.md": "b9e8fec532aee270df810f980eb9b9f5a929bd5c0150c2b907e363e316252903",
+    "skills/security-review/cloud-infrastructure-security.md": "e673fcbdde189944dfb87618817d823a730054af0f0370c4798cfee887105581",
+    "skills/token-budget-advisor/SKILL.md": "7f037a58306a6bd5c5a024491a6c4529cd8373309e413eda517ad2430420e25a",
+    "skills/verification-loop/SKILL.md": "cf417253fe0768476c8a8b6c984ca833932cbe67ed120a0e96890e89bd98d1eb"
+  }
+}
