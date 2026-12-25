@@ -1,0 +1,11 @@
+# Minimize build context and prevent accidental inclusion of credentials.
+**
+!deploy/
+!deploy/mail-only/
+!deploy/mail-only/Dockerfile
+!deploy/mail-only/requirements.txt
+!src/
+!src/openjarvis/
+!src/openjarvis/server/
+!src/openjarvis/server/dashboard_mail.py
+!src/openjarvis/server/mail_only.py

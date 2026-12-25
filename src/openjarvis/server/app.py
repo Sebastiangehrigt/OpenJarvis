@@ -525,24 +525,6 @@ def create_app(
             # require the distinct full server key. No wildcard permissions.
             _origins = list(dict.fromkeys([*_origins, inbox_origin]))
 
-    # Optional independent, read-only mailbox review (disabled by default).
-    from openjarvis.server.dashboard_mail import create_router as create_mail_router
-    from openjarvis.server.dashboard_mail import settings_from_env as mail_settings
-    from openjarvis.server.dashboard_mail import telegram_settings_from_env
-
-    mail_config = mail_settings(api_key)
-    if mail_config is not None:
-        mail_origin, mail_key, mail_accounts = mail_config
-        app.include_router(
-            create_mail_router(
-                mail_origin,
-                mail_key,
-                mail_accounts,
-                telegram=telegram_settings_from_env(),
-            )
-        )
-        _origins = list(dict.fromkeys([*_origins, mail_origin]))
-
     # Restore SendBlue channel bindings from database on startup
     _restore_sendblue_bindings(app)
 

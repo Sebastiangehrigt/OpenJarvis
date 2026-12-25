@@ -22,7 +22,6 @@ from datetime import datetime, timedelta, timezone
 from email import policy
 from email.parser import BytesParser
 from email.utils import parseaddr, parsedate_to_datetime
-from urllib.parse import urlsplit
 from urllib.request import (
     HTTPRedirectHandler,
     HTTPSHandler,
@@ -52,34 +51,47 @@ HEADERS_QUERY = (
 )
 
 
-def settings_from_env(admin_key, environ=None):
+PRIVATE_SITE_ORIGIN = "https://jarvis-pocket-command.coatedcrayon9.chatgpt.site"
+
+# This process must not be supplied with credentials for the general server,
+# an AI service, a source-control account or a hosting-management account.
+# Infrastructure isolation is the primary boundary; this guard catches common
+# accidental cross-service configuration. It is not a complete secret scanner.
+FORBIDDEN_ENV = frozenset(
+    {
+        "OPENJARVIS_API_KEY",
+        "OPENJARVIS_BACKUP_KEY",
+        "OPENJARVIS_BACKUP_GITHUB_TOKEN",
+        "OPENJARVIS_DASHBOARD_INBOX_TOKEN",
+        "RENDER_API_KEY",
+        "GITHUB_TOKEN",
+        "OPENAI_API_KEY",
+        "OPENROUTER_API_KEY",
+        "ANTHROPIC_API_KEY",
+        "GEMINI_API_KEY",
+        "GOOGLE_API_KEY",
+        "DEEPSEEK_API_KEY",
+        "BITGET_API_KEY",
+    }
+)
+
+
+def settings_from_env(environ=None):
     e = os.environ if environ is None else environ
-    if e.get("OPENJARVIS_DASHBOARD_MAIL_ENABLED") != "1" or not admin_key:
+    if e.get("OPENJARVIS_DASHBOARD_MAIL_ENABLED") != "1" or any(
+        e.get(name) for name in FORBIDDEN_ENV
+    ):
         return None
     key = e.get("OPENJARVIS_DASHBOARD_MAIL_TOKEN", "")
     origin = e.get("OPENJARVIS_DASHBOARD_MAIL_ORIGIN", "")
-    try:
-        p = urlsplit(origin)
-        valid = (
-            p.scheme == "https"
-            and bool(p.hostname)
-            and origin == "https://" + p.hostname
-        )
-    except ValueError:
-        valid = False
-    if (
-        not valid
-        or not KEY_RE.fullmatch(key)
-        or any(
-            hmac.compare_digest(key, k)
-            for k in (admin_key, e.get("OPENJARVIS_DASHBOARD_INBOX_TOKEN", ""))
-        )
-    ):
+    if origin != PRIVATE_SITE_ORIGIN or not KEY_RE.fullmatch(key):
         return None
     accounts = {}
     for provider, prefix in (("iCloud", "ICLOUD"), ("GMX", "GMX")):
         user = e.get(f"OPENJARVIS_MAIL_{prefix}_USER", "")
         password = e.get(f"OPENJARVIS_MAIL_{prefix}_APP_PASSWORD", "")
+        if bool(user) != bool(password):
+            return None
         if user and password:
             accounts[provider] = (user, password)
     return origin, key, accounts

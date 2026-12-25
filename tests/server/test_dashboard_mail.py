@@ -5,8 +5,10 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from openjarvis.server.dashboard_mail import (
+    FORBIDDEN_ENV,
     HEADERS_QUERY,
     HOSTS,
+    PRIVATE_SITE_ORIGIN,
     classify,
     create_router,
     scan,
@@ -23,23 +25,27 @@ def test_disabled_and_separate_scope():
     env = {
         "OPENJARVIS_DASHBOARD_MAIL_ENABLED": "1",
         "OPENJARVIS_DASHBOARD_MAIL_TOKEN": KEY,
-        "OPENJARVIS_DASHBOARD_MAIL_ORIGIN": ORIGIN,
+        "OPENJARVIS_DASHBOARD_MAIL_ORIGIN": PRIVATE_SITE_ORIGIN,
         "OPENJARVIS_MAIL_GMX_USER": "test@example.test",
         "OPENJARVIS_MAIL_GMX_APP_PASSWORD": "private-fixture",
     }
-    assert settings_from_env("admin", {}) is None
-    assert settings_from_env(KEY, env) is None
+    assert settings_from_env({}) is None
     assert (
-        settings_from_env(
-            "admin", {**env, "OPENJARVIS_DASHBOARD_MAIL_ORIGIN": "http://x.test"}
+        settings_from_env({**env, "OPENJARVIS_DASHBOARD_MAIL_TOKEN": "admin"}) is None
+    )
+    for origin in (
+        "http://x.test",
+        "https://different.test",
+        PRIVATE_SITE_ORIGIN + "/",
+    ):
+        assert (
+            settings_from_env({**env, "OPENJARVIS_DASHBOARD_MAIL_ORIGIN": origin})
+            is None
         )
-        is None
-    )
-    assert settings_from_env("admin", env)[2].keys() == {"GMX"}
-    assert (
-        settings_from_env("admin", {**env, "OPENJARVIS_DASHBOARD_INBOX_TOKEN": KEY})
-        is None
-    )
+    assert settings_from_env(env)[2].keys() == {"GMX"}
+    for key in FORBIDDEN_ENV:
+        assert settings_from_env({**env, key: "synthetic-forbidden-secret"}) is None
+    assert settings_from_env({**env, "OPENJARVIS_MAIL_ICLOUD_USER": "partial"}) is None
 
 
 def test_classification_conservative():
