@@ -3,19 +3,22 @@
 from __future__ import annotations
 
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from time import monotonic
+from types import MappingProxyType
 
 WORKFLOWS = ("planning", "content", "briefing")
 MAX_AGENTS = 5
 MAX_JOBS = 4
 MAX_DEPTH = 2
 MAX_SECONDS = 2
-LEADS = {
-    "planning": "planning_lead",
-    "content": "content_lead",
-    "briefing": "briefing_lead",
-}
+LEADS = MappingProxyType(
+    {
+        "planning": "planning_lead",
+        "content": "content_lead",
+        "briefing": "briefing_lead",
+    }
+)
 ROLES = ("coordinator", "supervisor", *LEADS.values(), "specialist", "reviewer")
 LABELS = {
     "coordinator": "Koordinator",
@@ -28,14 +31,43 @@ LABELS = {
 }
 
 
+# Only these locally implemented jobs are available to team agents. There
+# is intentionally no capability for account administration, credentials,
+# recovery, access/permission changes, arbitrary tools, code or network.
+JOB_CAPABILITIES = MappingProxyType(
+    {
+        "coordinator": frozenset({"coordinate"}),
+        "supervisor": frozenset(),
+        **{role: frozenset({"delegate"}) for role in LEADS.values()},
+        "specialist": frozenset({"draft"}),
+        "reviewer": frozenset({"review"}),
+    }
+)
+
+
 @dataclass
+class AgentProgress:
+    status: str = "waiting"
+    jobs: int = 0
+
+
+@dataclass(frozen=True)
 class Agent:
+    # Identity and role are fixed when the trusted orchestrator creates the
+    # agent. Its runtime progress is the only mutable state.
     id: str
     role: str
     parent: str | None
     depth: int
-    status: str = "waiting"
-    jobs: int = 0
+    _progress: AgentProgress = field(default_factory=AgentProgress, compare=False)
+
+    @property
+    def status(self):
+        return self._progress.status
+
+    @property
+    def jobs(self):
+        return self._progress.jobs
 
 
 class Team:
@@ -67,7 +99,13 @@ class Team:
             event["target"] = target.id
         self.events.append(event)
 
+    def _is_member(self, agent: Agent):
+        # Equal-but-new or foreign Team objects cannot inherit an identity.
+        return self.agents.get(agent.id) is agent
+
     def _spawn(self, role: str, parent: Agent | None):
+        if parent is not None and not self._is_member(parent):
+            raise ValueError("agent identity or permission")
         depth = parent.depth + 1 if parent else 0
         allowed = (
             (parent is None and role in {"coordinator", "supervisor"})
@@ -98,15 +136,23 @@ class Team:
             self._event(parent, "created_agent", a)
         return a
 
-    def _assign(self, sender: Agent, target: Agent, job: str):
+    def _can_assign(self, sender: Agent, target: Agent, job: str):
+        if not self._is_member(sender) or not self._is_member(target):
+            return False
         permitted = {
             ("coordinator", "coordinator", "coordinate"),
             ("coordinator", LEADS[self.workflow], "delegate"),
             (LEADS[self.workflow], "specialist", "draft"),
             ("specialist", "reviewer", "review"),
         }
+        return (
+            job in JOB_CAPABILITIES.get(target.role, ())
+            and (sender.role, target.role, job) in permitted
+        )
+
+    def _assign(self, sender: Agent, target: Agent, job: str):
         if (
-            (sender.role, target.role, job) not in permitted
+            not self._can_assign(sender, target, job)
             or self.assigned >= MAX_JOBS
             or target.jobs
             or any(t == target.id for _, t, _ in self.queue)
@@ -158,6 +204,10 @@ class Team:
         )
 
     def _perform(self, agent: Agent, job: str):
+        if not self._is_member(agent) or job not in JOB_CAPABILITIES.get(
+            agent.role, ()
+        ):
+            raise ValueError("job capability denied")
         if job == "coordinate":
             lead = self._spawn(LEADS[self.workflow], agent)
             self._assign(agent, lead, "delegate")
@@ -188,34 +238,48 @@ class Team:
             or self.completed > self.assigned
             or len(targets) != len(set(targets))
             or self.assigned != self.completed + len(targets)
-            or any(self.agents[t].status != "waiting" for t in targets)
+            or any(
+                sender not in self.agents
+                or target not in self.agents
+                or self.agents[target].status != "waiting"
+                or not self._can_assign(self.agents[sender], self.agents[target], job)
+                for sender, target, job in self.queue
+            )
         ):
             self.failure = "invalid_progress"
             return False
         return True
 
     def run(self):
-        self.supervisor.status = "working"
+        self.supervisor._progress.status = "working"
         self._event(self.supervisor, "started")
         self._assign(self.coordinator, self.coordinator, "coordinate")
         while self.queue:
             if monotonic() - self.started >= MAX_SECONDS or self.completed >= MAX_JOBS:
                 self.failure = "limit_reached"
                 break
-            _, target, job = self.queue.popleft()
+            sender, target, job = self.queue.popleft()
+            if (
+                sender not in self.agents
+                or target not in self.agents
+                or self.agents[target].status != "waiting"
+                or not self._can_assign(self.agents[sender], self.agents[target], job)
+            ):
+                self.failure = "job_permission_denied"
+                break
             agent = self.agents[target]
-            agent.status = "working"
+            agent._progress.status = "working"
             self._event(agent, "started")
             try:
                 self._perform(agent, job)
             except Exception:
                 # Do not log user text, exceptions or retry forever.
-                agent.status = "blocked"
+                agent._progress.status = "blocked"
                 self._event(agent, "blocked")
                 self.failure = "worker_failed"
                 break
-            agent.status = "done"
-            agent.jobs += 1
+            agent._progress.status = "done"
+            agent._progress.jobs += 1
             self.completed += 1
             self._event(agent, "completed")
             if not self._audit_progress():
@@ -226,7 +290,7 @@ class Team:
         for a in self.agents.values():
             if a.id != self.supervisor.id and a.status != "done":
                 if a.status != "blocked":
-                    a.status = "blocked"
+                    a._progress.status = "blocked"
                     self._event(a, "blocked")
         clean = (
             not self.failure
@@ -237,7 +301,7 @@ class Team:
             and bool(self.artifact)
             and monotonic() - self.started < MAX_SECONDS
         )
-        self.supervisor.status = "done" if clean else "blocked"
+        self.supervisor._progress.status = "done" if clean else "blocked"
         self._event(self.supervisor, "completed" if clean else "blocked")
         return {
             "workflow": self.workflow,
