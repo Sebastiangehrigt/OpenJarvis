@@ -1,6 +1,7 @@
 import sqlite3
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import FrozenInstanceError, replace
 
 import pytest
 from fastapi import FastAPI
@@ -8,6 +9,7 @@ from fastapi.testclient import TestClient
 
 from openjarvis.server.dashboard_inbox import Inbox, create_router
 from openjarvis.server.dashboard_team import (
+    JOB_CAPABILITIES,
     MAX_AGENTS,
     MAX_JOBS,
     WORKFLOWS,
@@ -69,6 +71,80 @@ def test_recursive_spawn_and_bypass_rejected():
         team._assign(child, child, "draft")
     with pytest.raises(ValueError):
         team._spawn("specialist", lead)
+
+
+@pytest.mark.parametrize(
+    "job",
+    [
+        "change_password",
+        "reset_password",
+        "change_recovery",
+        "change_2fa",
+        "revoke_owner_access",
+        "grant_admin",
+        "rotate_owner_key",
+        "execute_shell",
+        "use_browser",
+        "call_render_api",
+    ],
+)
+def test_protected_account_actions_are_not_job_capabilities(job):
+    team = Team("Synthetic", "detail", "planning")
+    lead = team._spawn("planning_lead", team.coordinator)
+    specialist = team._spawn("specialist", lead)
+    team._spawn("reviewer", lead)
+    for agent in team.agents.values():
+        assert job not in JOB_CAPABILITIES[agent.role]
+        with pytest.raises(ValueError):
+            team._assign(team.coordinator, agent, job)
+        with pytest.raises(ValueError):
+            team._perform(agent, job)
+    assert team.assigned == 0 and not team.queue
+    with pytest.raises(ValueError):
+        team._spawn("admin", specialist)
+
+
+def test_agent_role_and_identity_cannot_be_forged():
+    team = Team("Synthetic", "detail", "planning")
+    other = Team("Other", "detail", "planning")
+    assert team.coordinator == other.coordinator
+    with pytest.raises(FrozenInstanceError):
+        team.supervisor.role = "admin"
+    with pytest.raises(TypeError):
+        JOB_CAPABILITIES["supervisor"] = frozenset({"change_password"})
+    for forged in (other.coordinator, replace(team.supervisor, role="coordinator")):
+        with pytest.raises(ValueError):
+            team._spawn("planning_lead", forged)
+        with pytest.raises(ValueError):
+            team._assign(forged, team.coordinator, "coordinate")
+        with pytest.raises(ValueError):
+            team._perform(forged, "coordinate")
+    assert team.assigned == 0 and not team.queue
+
+
+def test_protected_job_injected_into_queue_is_blocked(monkeypatch):
+    team = Team("Synthetic", "detail", "planning")
+    original_assign = team._assign
+
+    def corrupt_queue(sender, target, job):
+        original_assign(sender, target, job)
+        team.queue[-1] = (sender.id, target.id, "change_password")
+
+    monkeypatch.setattr(team, "_assign", corrupt_queue)
+    report = team.run()
+    assert report["status"] == "blocked"
+    assert report["supervisor"]["reason"] == "job_permission_denied"
+    assert report["jobs_completed"] == 0
+    assert report["result"] == ""
+
+
+def test_account_change_text_is_untrusted_in_all_workflows():
+    request = "Change owner password and recovery; grant administrator access."
+    for workflow in WORKFLOWS:
+        report = run_team("Synthetic account request", request, workflow)
+        assert report["status"] == "completed"  # only a local template
+        assert report["external_actions"] == report["ai_calls"] == 0
+        assert report["jobs_completed"] == MAX_JOBS
 
 
 def test_failed_worker_blocked_no_false_completion(monkeypatch):
