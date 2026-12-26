@@ -497,6 +497,34 @@ def create_app(
     app.include_router(analytics_router)
     include_all_routes(app)
 
+    # Optional storage-only dashboard inbox; separate scope and no scheduler.
+    from openjarvis.server.dashboard_inbox import create_router as create_inbox_router
+    from openjarvis.server.dashboard_inbox import settings_from_env as inbox_settings
+
+    inbox_config = inbox_settings(api_key)
+    if inbox_config is not None:
+        from openjarvis.core.config import get_config_dir
+
+        inbox_origin, inbox_key = inbox_config
+        try:
+            app.include_router(
+                create_inbox_router(
+                    inbox_origin,
+                    inbox_key,
+                    get_config_dir() / "dashboard_inbox.db",
+                    team_enabled=os.environ.get("OPENJARVIS_DASHBOARD_TEAM_ENABLED")
+                    == "1",
+                )
+            )
+        except Exception as exc:
+            # Optional feature: keep production serving even if setup fails.
+            # Do not log request content, secrets or storage paths.
+            logger.warning("Dashboard inbox disabled: %s", type(exc).__name__)
+        else:
+            # Only the configured HTTPS origin. Existing API endpoints still
+            # require the distinct full server key. No wildcard permissions.
+            _origins = list(dict.fromkeys([*_origins, inbox_origin]))
+
     # Restore SendBlue channel bindings from database on startup
     _restore_sendblue_bindings(app)
 

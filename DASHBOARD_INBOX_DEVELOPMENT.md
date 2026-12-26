@@ -1,0 +1,11 @@
+# Dashboard inbox (development only)
+
+Based on the deployed OpenJarvis revision `fcdb021a631c03e31f167a5e651b34772b54e77d`. Deploy only after the existing live test and deployment freeze have been explicitly lifted and integration tests pass.
+
+This isolated inbox is intentionally **storage only**. POST creates an idempotent stored task; GET returns a receipt and any explicitly prepared template; DELETE removes the record and template. It does not import, invoke or register an inference engine, background scheduler, agent or channel. No model selection, budget change, retry, new provider or external data sink is implemented. A stored task is not an executed task. Explicit preparation supports only three deterministic, server-side templates (checklist, content plan, briefing); GET returns the stored template. No AI output or general autonomous execution is claimed.
+
+Disabled by default. To review in a non-production environment, set `OPENJARVIS_DASHBOARD_INBOX_ENABLED=1`, configure `OPENJARVIS_DASHBOARD_INBOX_ORIGIN` as the exact trusted HTTPS dashboard origin, and generate a NEW scoped credential with `python -c 'import secrets;print("oj_inbox_"+secrets.token_urlsafe(32))'`. Store the generated value only in the server secret environment, and enter it into an approved dashboard session when necessary. Never commit or share the value, and never reuse the full server admin key. Browser Origin pinning complements, but is not a substitute for, the scoped credential. No dashboard service proxy is needed for task contents or this credential; direct HTTPS to the Render origin is intended.
+
+The SQLite database is in the existing OpenJarvis configuration directory with restrictive permissions. Data is not application-level encrypted in the live database; verify the existing encrypted backup policy and retention before enabling. Submit minimal non-sensitive text only. Deletion does not retroactively erase older encrypted backups. No secrets or personal data belong in the repository or task fields.
+
+Run `PYTHONPATH=src python -m unittest discover -s tests/server -p test_dashboard_inbox.py -v` and the existing full project test suite before any live activation. Local isolated route tests use only synthetic data and temporary files. Do not start a live server or execute live tasks for testing.
