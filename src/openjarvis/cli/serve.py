@@ -587,6 +587,7 @@ def serve(
             )
             channel_bridge = None
 
+    _hype_watch = None
     # Wire channel messages → agent / engine (per-chat session isolation)
     if channel_bridge is not None:
         _inject_serve_tool_deps(
@@ -639,12 +640,36 @@ def serve(
         _telegram_tasks = _start_telegram_tasks(
             config, channel_bridge, _wire_system, channel_agent
         )
-        if _telegram_tasks is not None:
-            _wire_system.wire_channel(
-                channel_bridge, command_handler=_telegram_tasks.handle
-            )
-        else:
-            _wire_system.wire_channel(channel_bridge)
+        if os.environ.get("OPENJARVIS_HYPE_WATCH", "") == "1":
+            try:
+                from openjarvis.channels.hype_watch import HypeWatch
+                from openjarvis.channels.telegram import TelegramChannel
+
+                if isinstance(channel_bridge, TelegramChannel):
+                    _hype_watch = HypeWatch(
+                        channel_bridge,
+                        get_config_dir() / "hype_watch.db",
+                        test_deadline=float(
+                            os.environ.get("OPENJARVIS_HYPE_TEST_DEADLINE", "0")
+                        ),
+                    )
+                    _hype_watch.start()
+            except Exception as exc:
+                logger.warning("HYPE watch unavailable: %s", type(exc).__name__)
+                _hype_watch = None
+
+        def _channel_command(cm):
+            if getattr(cm, "channel", "") == "telegram":
+                content = (getattr(cm, "content", "") or "").strip()
+                head = content.split(maxsplit=1)[0] if content else ""
+                if head.split("@", 1)[0].lower() == "/hype":
+                    if _hype_watch is None:
+                        return "HYPE-Kurswache ist derzeit nicht verfügbar."
+                    reply = _hype_watch.handle(cm)
+                    return reply or "/hype status · /hype test · /hype start · /hype stop"
+            return _telegram_tasks.handle(cm) if _telegram_tasks is not None else None
+
+        _wire_system.wire_channel(channel_bridge, command_handler=_channel_command)
 
     # Set up speech backend
     speech_backend = None
@@ -937,6 +962,8 @@ def serve(
     try:
         run_server(app, host=bind_host, port=bind_port, log_level="info")
     finally:
+        if _hype_watch is not None:
+            _hype_watch.stop()
         if backup_manager is not None:
             # Normally already done by the app's shutdown hook (see
             # backup_routes.mount); covers start-up failures. Idempotent.
