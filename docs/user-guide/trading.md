@@ -1,0 +1,174 @@
+# Demo-Trading (Bitget)
+
+Sechs regelbasierte Agenten und ein Supervisor handeln BTC, ETH und SOL mit
+Spielgeld. Einen Echtgeldmodus gibt es im Code nicht. Der Dienst läuft getrennt
+vom JARVIS-Server, nutzt kein KI-Modell und verschickt keine Nachrichten.
+
+!!! danger "Nicht mit echtem Geld verwenden"
+    Im Backtest über elf Monate verliert die Strategie in jeder Variante den
+    Großteil des Budgets. Siehe [Ergebnisse](#ergebnisse).
+
+## Schnellstart
+
+```bash
+jarvis trading run                      # Papierhandel mit echten Kursen, ohne Konto
+jarvis trading status                   # Budget, Position, Alarme
+jarvis trading log                      # jede Entscheidung mit Begründung
+jarvis trading kill "Grund"             # Notabschaltung, bleibt nach Neustart aktiv
+jarvis trading unlock --reason "..."    # nur manuell, nach Prüfung
+jarvis trading backtest --days 360
+```
+
+## Bitget Demo einrichten
+
+1. Bei Bitget in den Demo-Modus wechseln und dort einen **Demo-API-Schlüssel**
+   anlegen. Einziges Recht: Unified-Trading-Handel (`uta_trade`). Schlüssel mit
+   Verwaltungs- oder Auszahlungsrecht lehnt der Risiko-Agent ab.
+2. Das Demo-Konto auf Unified und One-Way stellen. Für BTC, ETH und SOL
+   **isolierte Margin mit 2x** wählen. Keine anderen Positionen oder Orders.
+3. Schlüssel in `~/.openjarvis/trading/demo.env` eintragen, dann
+   `chmod 600` auf die Datei. Nie in Code oder Chat.
+
+    ```bash
+    BITGET_DEMO_API_KEY=...
+    BITGET_DEMO_API_SECRET=...
+    BITGET_DEMO_API_PASSPHRASE=...
+    ```
+
+4. Nacheinander ausführen:
+
+    ```bash
+    set -a; . ~/.openjarvis/trading/demo.env; set +a
+    jarvis trading check --mode demo      # nur lesen
+    jarvis trading selftest --mode demo   # öffnen, SL/TP nachweisen, schließen
+    jarvis trading run --mode demo
+    ```
+
+`selftest` ist vor dem Dauerbetrieb Pflicht: Er zeigt, ob Bitget die
+angehängten SL/TP so zurückmeldet, wie der Adapter es erwartet. Wenn nicht,
+schließt er die Position und sperrt den Handel.
+
+## Agenten
+
+| Nr. | Agent | Aufgabe |
+|---|---|---|
+| 1 | Marktdaten | Nur geschlossene, lückenlose, aktuelle und synchrone Kerzen |
+| 2 | Technik | RSI, MACD, EMA 20/50, ATR, Volumen, Unterstützung/Widerstand (1h) |
+| 3 | Trend | EMA 20/50 auf 15m, 1h, 4h; zwei von drei müssen passen |
+| 4 | Risiko | Konto, Rechte, Reserve, EUR-Kurs, Gebühr, Spread, Funding, Mindestorder, Größe |
+| 5 | Ausführung | Einziger Agent mit Schreibzugriff; Journal vor Versand, Schutzprüfung |
+| 6 | Überwachung | Abgleich von Position, Orders, SL/TP und Abrechnung in jedem Zyklus |
+
+Der Supervisor startet jeden Zyklus mit Agent 6. Ein Einstieg braucht die
+Zustimmung aller Agenten. Das Signal kommt allein aus der Originalregel; Technik
+und Trend können es nur ablehnen. Mit `--ohne-filter` gelten nur die
+Originalregeln.
+
+## Sicherheitsregeln
+
+- **Unverändert aus `Jarvis_Bitget.py`:** 20 EUR Budget, Ausbruch über 20 Kerzen,
+  Stop 1 %, Ziel 2 %, Ende nach 12 Kerzen, höchstens 0,25 EUR geplanter Verlust,
+  Stopp bei 2,50 EUR. Kurssprünge können den geplanten Verlust übersteigen.
+- **Demo erzwungen:** Jede private Anfrage trägt `paptrading: 1`. Erreichbar
+  sind nur 12 Endpunkte, darunter keine Transfers, Auszahlungen, Kredite
+  oder Margin-Zuführungen.
+- **30 EUR Reserve:** Ein Einstieg, nach dem weniger als 30 EUR frei wären,
+  wird abgelehnt.
+- **Zeitüberschreitung:** Orders werden nie erneut gesendet, nur anhand ihrer ID
+  abgefragt. Bitget verwirft sie 5 Sekunden nach dem Absenden.
+- **Fehlender Schutz:** Sperren, reduce-only schließen, Alarm.
+- **Alarme** stehen in `status` und im Protokoll. Es gibt keine Push-Nachricht.
+- **Gesperrt** heißt: keine Einstiege, offene Positionen werden weiter überwacht.
+
+## Als Dienst
+
+Vorlagen liegen in `deploy/trading/` für systemd (Linux) und launchd (macOS).
+Beide starten nach einem Absturz neu und laufen zunächst im Papiermodus. Nichts
+davon wird automatisch installiert. Ein Watchdog beendet den Prozess, wenn die
+Schleife fünf Minuten hängt. `jarvis trading health` liefert Exit-Code 1, wenn
+der Heartbeat fehlt oder Fehler sich häufen.
+
+## Ergebnisse
+
+Stand: 29. Dezember 2026.
+
+### Backtest
+
+5-Minuten-Kerzen von Bitget (echter Markt), je Zeitraum neu mit 20 EUR. Kosten
+0,1 % je Seite plus Funding, immer zulasten der Position. Die Parameter wurden
+vorab festgelegt und nicht angepasst.
+
+Entwicklung: 20.01.–17.09.2026. Prüfung: 17.09.–29.12.2026.
+
+| Variante | Zeitraum | Trades | Netto | Max. Drawdown | Trefferquote | Vor Kosten | Kosten |
+|---|---|---|---|---|---|---|---|
+| Original | Entwicklung | 657 | −14,58 EUR | 72,9 % | 26,3 % | −3,37 EUR | 11,21 EUR |
+| Original | Prüfung | 858 | −14,93 EUR | 75,0 % | 27,0 % | +0,58 EUR | 15,50 EUR |
+| Mit Agenten | Entwicklung | 485 | −11,60 EUR | 58,4 % | 30,7 % | −2,63 EUR | 8,97 EUR |
+| Mit Agenten | Prüfung | 274 | −7,23 EUR | 37,9 % | 33,9 % | −0,12 EUR | 7,12 EUR |
+
+Bei doppelten Kosten liegt das Netto zwischen −10,23 und −14,90 EUR.
+
+- Schon vor Kosten ist kein verlässlicher Vorteil erkennbar.
+- Die Agenten verringern den Verlust vor allem, weil sie weniger handeln.
+- Beide Originalläufe endeten faktisch bei rund 5 EUR, weil das Budget unter die
+  Mindestorder fiel. Das begrenzt den Verlust, nicht die Strategie.
+
+Grenzen: 5-Minuten-Kerzen zeigen den Verlauf innerhalb der Kerze nicht (bei
+Stop und Ziel in derselben Kerze zählt der Stop). Kontraktdaten und EUR-Kurs sind
+die heutigen, keine historischen.
+
+### Tests
+
+103 automatische Tests, alle bestanden, in `tests/trading/`:
+
+| Bereich | Geprüft |
+|---|---|
+| Originalregeln | Signale, Größe und Ausstiege stimmen mit der Originaldatei überein |
+| Backtest | Kein Blick in die Zukunft; auf Zufallsdaten kein Gewinn |
+| Ausfälle | Zeitüberschreitung vor/nach Eingang, API-Ausfall, Absturz beim Senden, Neustart |
+| Orders | Teilfüllung, Slippage, Doppelsignal, verwaiste und fremde Orders |
+| Schutz | Fehlender, falscher oder unvollständiger SL/TP, spätere Löschung |
+| Sperren | Notabschaltung über Neustart, Verlustgrenze, zweiter Prozess, Watchdog |
+| Zugang | Signatur, Demo-Zwang, Endpunktliste, keine Schlüssel in Fehlermeldungen |
+
+- Gegenprobe: 26 absichtlich eingebaute Fehler in der Sicherheitslogik wurden
+  alle erkannt.
+- Echter Prozess: Sperre gegen Doppelstart, `kill -9`, Neustart und
+  Notabschaltung haben funktioniert.
+- Papiermodus mit echten Kursen: `selftest` vollständig durchlaufen; ein
+  reales SOL-Signal wurde wegen Slippage abgelehnt.
+
+### Noch nicht geprüft
+
+- **Orders an der Bitget-Demo-Börse.** Dafür ist ein Demo-Schlüssel nötig. Geprüft
+  sind nur öffentliche Demo-Daten und dass alle privaten Endpunkte existieren.
+- **Rückmeldung der SL/TP** (Menge, Preise) bei angehängten Orders: `selftest`.
+- **Automatisches Nachschießen:** Die API-Antwort enthält dazu kein Feld. Der
+  Adapter schaltet es nie ein; bitte im Demo-Konto prüfen, dass es aus ist.
+- **Hebel setzen** kann mehr Rechte als `uta_trade` verlangen. Deshalb 2x vorab
+  im Konto einstellen.
+
+### Unterschiede im Demo-Markt
+
+Bitget Demo ist ein eigener Markt. In einer Stichprobe wichen die Kurse um bis
+zu 0,3 % vom echten Markt ab. Der Spread lag bei ETH und SOL zeitweise über der
+Grenze von 0,05 %; solche Einstiege werden abgelehnt. Demo-Ergebnisse sind daher
+nicht auf den echten Markt übertragbar.
+
+### Regionale Verfügbarkeit
+
+Ungeklärt, wichtig vor jeder Entscheidung über Echtgeld:
+
+- Bitget meldet eine
+  [MiCAR-Zulassung durch die österreichische FMA](https://www.bitget.com/support/articles/12560603903802).
+  Ein [Register-Tracker](https://casptracker.eu/de/boerse/bitget/) führte Bitget
+  im Oktober 2026 noch nicht.
+- MiCAR deckt Krypto-Futures nach
+  [Angaben Dritter](https://comparic.pl/bitget-uzyskal-licencje-mica-w-austrii-co-to-oznacza-dla-polskich-inwestorow/)
+  nicht ab; dafür wäre eine weitere Erlaubnis nötig.
+- [Drittquellen](https://www.kagels-trading.de/bitget-erfahrung/) berichten, dass
+  Bitget seit Januar 2026 keine neuen Konten aus Deutschland annimmt.
+
+Die Seiten waren aus der Entwicklungsumgebung nicht abrufbar; die Angaben
+stammen aus Suchergebnissen. Bitte direkt bei Bitget prüfen.
