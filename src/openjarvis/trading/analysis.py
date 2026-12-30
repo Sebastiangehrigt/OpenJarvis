@@ -64,7 +64,13 @@ class TechnicalAgent:
 
     name = "technik"
 
-    def assess(self, direction: int, rows: list[Row], hourly: list[Row]) -> Report:
+    def assess(
+        self,
+        direction: int,
+        rows: list[Row],
+        levels: list[Row],
+        stop_pct: float = rules.STOP_PCT,
+    ) -> Report:
         closes = [r[4] for r in rows]
         price = closes[-1]
         rsi = ind.rsi(closes)
@@ -72,16 +78,16 @@ class TechnicalAgent:
         fast, slow = ind.ema(closes, 20), ind.ema(closes, 50)
         atr_pct = ind.atr(rows) / price
         volume = ind.volume_ratio(rows)
-        support, resistance = ind.support_resistance(hourly, price)
+        support, resistance = ind.support_resistance(levels, price)
         barrier = resistance if direction == 1 else support
         room = abs(barrier / price - 1) if barrier else None
 
         reasons = []
         if (rsi > 80) if direction == 1 else (rsi < 20):
             reasons.append(f"RSI überdehnt ({rsi:.0f})")
-        if atr_pct > rules.STOP_PCT:
+        if atr_pct > stop_pct:
             reasons.append(f"ATR {atr_pct:.2%} größer als Stop-Abstand")
-        if room is not None and room < rules.STOP_PCT:
+        if room is not None and room < stop_pct:
             reasons.append(f"Nur {room:.2%} Platz bis zur nächsten Marke")
         votes = {
             "macd": hist * direction > 0,
@@ -109,19 +115,24 @@ class TechnicalAgent:
 
 
 class TrendAgent:
-    """Agent 3: EMA20/EMA50 direction on 15m, 1h and 4h; two must agree."""
+    """Agent 3: EMA20/EMA50 direction on every higher interval given.
+
+    At least two of three must agree; a single interval must agree itself.
+    """
 
     name = "trend"
 
     def assess(self, direction: int, higher: dict[str, list[Row]]) -> Report:
         trends = {}
-        for interval in TREND_INTERVALS:
+        for interval in higher:
             closes = [r[4] for r in higher[interval]]
             gap = ind.ema(closes, 20) - ind.ema(closes, 50)
             trends[interval] = (gap > 0) - (gap < 0)
         agree = sum(t == direction for t in trends.values())
-        ok = agree >= 2
-        reasons = [] if ok else [f"Nur {agree} von 3 Zeitebenen gleichgerichtet"]
+        ok = agree >= min(2, len(trends))
+        reasons = (
+            [] if ok else [f"Nur {agree} von {len(trends)} Zeitebenen gleichgerichtet"]
+        )
         return Report(self.name, ok, reasons, trends)
 
 
@@ -136,15 +147,18 @@ def build_plan(
     fx: Decimal,
     inst: Instrument,
     worst_price: Decimal | None = None,
+    stop_pct: float = rules.STOP_PCT,
+    target_pct: float = rules.TARGET_PCT,
+    max_slip: float | None = None,
 ) -> EntryPlan:
     """Size and round one trade, always towards less risk; ``Veto`` if unfit."""
-    notional = Decimal(str(rules.notional_eur(wallet))) * fx
+    notional = Decimal(str(rules.notional_eur(wallet, stop_pct))) * fx
     if not notional:
         raise Veto("Budget zu klein")
-    slip = rules.COST - fee
-    if fee < 0 or slip <= 0:
+    if fee < 0 or fee >= rules.COST:
         raise Veto("Gebühr über der Kostenannahme")
-    stop_f, target_f = rules.stop_target(close, direction)
+    slip = rules.COST - fee if max_slip is None else max_slip
+    stop_f, target_f = rules.stop_target(close, direction, stop_pct, target_pct)
     better, worse = (floor_to, ceil_to) if direction == 1 else (ceil_to, floor_to)
     limit = better(Decimal(str(close * (1 + direction * slip))), inst.tick)
     stop = worse(Decimal(str(stop_f)), inst.tick)

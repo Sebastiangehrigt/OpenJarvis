@@ -52,7 +52,13 @@ KEY_VARS = (
     "BITGET_DEMO_API_SECRET",
     "BITGET_DEMO_API_PASSPHRASE",
 )
-INTERVALS = {"5m": 300_000, "15m": 900_000, "1H": 3_600_000, "4H": 14_400_000}
+INTERVALS = {
+    "5m": 300_000,
+    "15m": 900_000,
+    "1H": 3_600_000,
+    "4H": 14_400_000,
+    "1D": 86_400_000,
+}
 
 PRIVATE_PATHS = frozenset(
     {

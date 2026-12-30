@@ -42,18 +42,23 @@ def select(markets: dict[str, list[Row]]) -> tuple[str, int] | None:
     return symbol, direction
 
 
-def notional_eur(wallet: float) -> float:
+def notional_eur(wallet: float, stop_pct: float = STOP_PCT) -> float:
     """Position size: at most 2x half the wallet and 0.25 EUR planned loss."""
     if wallet <= max(1, HALT_EUR):
         return 0.0
-    n = min(LEVERAGE * wallet * 0.5, RISK_EUR / (STOP_PCT + 2 * COST))
+    n = min(LEVERAGE * wallet * 0.5, RISK_EUR / (stop_pct + 2 * COST))
     return n if n >= MIN_NOTIONAL_EUR else 0.0
 
 
-def stop_target(price: float, direction: int) -> tuple[float, float]:
+def stop_target(
+    price: float,
+    direction: int,
+    stop_pct: float = STOP_PCT,
+    target_pct: float = TARGET_PCT,
+) -> tuple[float, float]:
     return (
-        price * (1 - direction * STOP_PCT),
-        price * (1 + direction * TARGET_PCT),
+        price * (1 - direction * stop_pct),
+        price * (1 + direction * target_pct),
     )
 
 
