@@ -58,6 +58,14 @@ def run_selftest(
     """Drive the real execution path once, without waiting for a signal."""
     store.acquire()
     try:
+        if isinstance(exchange, BitgetDemo):
+            from openjarvis.trading.preflight import check_demo_account
+
+            # A failed or interrupted re-test invalidates the old receipt.
+            store.put("demo_selftest_identity", None)
+            if store.get("position") or store.unresolved():
+                raise RuntimeError("Erst offene Demo-Positionen und Orders abgleichen")
+            check_demo_account(exchange)
         sup = Supervisor(exchange, store, sleep=sleep)
         if not sup.monitoring.run():
             raise RuntimeError("Konto nicht leer oder Handel gesperrt (siehe status)")
@@ -92,8 +100,11 @@ def run_selftest(
                 "Abrechnung fehlt – Dienst starten, er gleicht weiter ab"
             )
         yield f"4/4 Geschlossen, netto {store.trades()[-1]['net_eur']:.4f} EUR"
-        if not proven:
+        if not proven or store.status != "RUNNING" or store.unresolved():
             raise RuntimeError("Schutz nicht nachgewiesen – Handel bleibt gesperrt")
+        if isinstance(exchange, BitgetDemo):
+            store.put("demo_selftest_identity", exchange.selftest_identity())
+            yield "Demo-Selbsttest bestätigt. Nur dieser Zugang ist freigegeben."
     finally:
         store.release()
 
