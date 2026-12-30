@@ -1,0 +1,24 @@
+# systemd *user* unit: ~/.config/systemd/user/jarvis-trading.service
+# Independent of openjarvis.service. Not installed or enabled by anything.
+[Unit]
+Description=JARVIS demo trading (no real money)
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+# Paper mode needs no key. For Bitget demo trading change it to "--mode demo".
+ExecStart=%h/OpenJarvis/.venv/bin/jarvis --quiet trading run --mode paper
+# Optional, mode 0600, only needed for demo mode (see docs/user-guide/trading.md).
+EnvironmentFile=-%h/.openjarvis/trading/demo.env
+Restart=always
+RestartSec=15
+TimeoutStopSec=60
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=%h/.openjarvis
+RestrictSUIDSGID=true
+LockPersonality=true
+
+[Install]
+WantedBy=default.target

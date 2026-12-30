@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- ~/Library/LaunchAgents/com.openjarvis.trading.plist
+     Independent of com.openjarvis. Paper mode; use "demo" for Bitget demo. -->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.openjarvis.trading</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/bin/sh</string>
+        <string>-c</string>
+        <string>umask 077; cd "$HOME"; f="$HOME/.openjarvis/trading/demo.env"; if [ -f "$f" ]; then set -a; . "$f"; set +a; fi; exec "$HOME/OpenJarvis/.venv/bin/jarvis" --quiet trading run --mode paper &gt;&gt; "$HOME/.openjarvis/trading/service.log" 2&gt;&amp;1</string>
+    </array>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>KeepAlive</key>
+    <true/>
+    <key>ThrottleInterval</key>
+    <integer>15</integer>
+</dict>
+</plist>

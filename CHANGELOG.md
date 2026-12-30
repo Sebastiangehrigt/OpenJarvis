@@ -10,6 +10,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+**Supervised demo trading** — `jarvis trading` runs six deterministic agents
+under one supervisor against Bitget demo trading or a local paper exchange.
+There is no real-money mode. A pre-registered search for a better strategy
+found no proven edge; read `docs/trading/ergebnisbericht.md` before using it.
+
 **Apple Foundation Models (AFM 3)** — a new in-process `afm` engine drives
 Apple's `apple-fm-sdk` directly, with no HTTP hop and no second process whose
 CPU draw would land inside the same energy measurement window. Install with
