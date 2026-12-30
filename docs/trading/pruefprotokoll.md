@@ -63,3 +63,12 @@ Gewählt nach Regel 1–3: **`4H/N55/2ATR/trend+technik`**. Alle 24 Ergebnisse s
 `auswahl-2022-2024.json`. Alle zwölf 4h-Varianten waren 2022–2023 positiv, von den
 zwölf 1h-Varianten war keine in beiden Zeiträumen überzeugend. Die gewählte Variante
 hat nur 74 Trades und t-Werte um 0,5: ein Hinweis, kein Nachweis.
+
+## Eintrag 2: Prüfung (30.12.2026, einmalig ausgewertet)
+
+**Nicht bestanden.** 2025: 26 Trades, −0,206 R je Trade (90-%-Intervall −0,87 bis
++0,86), bei doppelten Kosten −0,299 R. Nach Regel 5 wird die Variante nicht
+nachgebessert. Rohdaten: `pruefung.json`.
+
+Damit sind 2025 und 2026 verbraucht. Eine neue Idee braucht neue Daten, also
+Kurse ab Januar 2027.

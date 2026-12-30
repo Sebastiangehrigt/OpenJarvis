@@ -104,3 +104,13 @@ def test_grid_and_selection_rule():
 def test_bootstrap_interval():
     trades = [{"t": m * 31 * 24 * HOUR, "r": r} for m in range(20) for r in (1.0, -0.5)]
     assert rs.interval90(trades) == [0.25, 0.25]
+
+
+@pytest.mark.parametrize("d,opened,fill", [(1, 90.0, 90.0), (-1, 110.0, 110.0)])
+def test_gap_beyond_stop_fills_at_the_open(d, opened, fill):
+    row = (HOUR, opened, opened + 1, opened - 1, opened, 1.0)
+    market = rs.Market({"X": [(0, *(100.0,) * 4, 1.0), row]}, HOUR)
+    pos = dict(
+        symbol="X", d=d, t=0, stop=100.0 - 3 * d, target=100.0 + 20 * d, funding=0
+    )
+    assert rs._walk(pos, market, 0, 0, 2 * HOUR) == (fill, HOUR, "stop")

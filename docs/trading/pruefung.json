@@ -1,0 +1,347 @@
+{
+ "2025 (Prüfung)": {
+  "trades": 26,
+  "mittel_r": -0.206,
+  "t": -0.57,
+  "summe_r": -5.4,
+  "profit_factor": 0.74,
+  "trefferquote": 19.2,
+  "drawdown_r": 13.0,
+  "intervall90": [
+   -0.868,
+   0.857
+  ],
+  "doppelte_kosten_r": -0.299,
+  "besser_als_zufallsrichtung_pct": 76,
+  "ausstiege": {
+   "stop": 18,
+   "kanal": 6,
+   "ziel": 2
+  },
+  "long": {
+   "trades": 15,
+   "mittel_r": -0.001,
+   "t": -0.0,
+   "summe_r": -0.0,
+   "profit_factor": 1.0,
+   "trefferquote": 20.0,
+   "drawdown_r": 8.4
+  },
+  "short": {
+   "trades": 11,
+   "mittel_r": -0.485,
+   "t": -1.86,
+   "summe_r": -5.3,
+   "profit_factor": 0.31,
+   "trefferquote": 18.2,
+   "drawdown_r": 5.6
+  },
+  "phasen": {
+   "abwaerts": {
+    "trades": 5,
+    "mittel_r": -0.882,
+    "t": -8.41,
+    "summe_r": -4.4,
+    "profit_factor": 0.0,
+    "trefferquote": 0.0,
+    "drawdown_r": 4.4
+   },
+   "aufwaerts": {
+    "trades": 5,
+    "mittel_r": -1.049,
+    "t": -71.21,
+    "summe_r": -5.2,
+    "profit_factor": 0.0,
+    "trefferquote": 0.0,
+    "drawdown_r": 5.2
+   },
+   "seitwaerts": {
+    "trades": 16,
+    "mittel_r": 0.269,
+    "t": 0.48,
+    "summe_r": 4.3,
+    "profit_factor": 1.41,
+    "trefferquote": 31.2,
+    "drawdown_r": 4.9
+   }
+  }
+ },
+ "Jan-Nov 2026 (Zusatz)": {
+  "trades": 18,
+  "mittel_r": -0.071,
+  "t": -0.14,
+  "summe_r": -1.3,
+  "profit_factor": 0.91,
+  "trefferquote": 22.2,
+  "drawdown_r": 11.9,
+  "intervall90": [
+   -0.752,
+   0.767
+  ],
+  "doppelte_kosten_r": -0.181,
+  "besser_als_zufallsrichtung_pct": 44,
+  "ausstiege": {
+   "ziel": 2,
+   "kanal": 3,
+   "stop": 13
+  },
+  "long": {
+   "trades": 7,
+   "mittel_r": -1.05,
+   "t": -69.96,
+   "summe_r": -7.3,
+   "profit_factor": 0.0,
+   "trefferquote": 0.0,
+   "drawdown_r": 7.3
+  },
+  "short": {
+   "trades": 11,
+   "mittel_r": 0.552,
+   "t": 0.7,
+   "summe_r": 6.1,
+   "profit_factor": 1.86,
+   "trefferquote": 36.4,
+   "drawdown_r": 4.5
+  },
+  "phasen": {
+   "abwaerts": {
+    "trades": 5,
+    "mittel_r": -0.724,
+    "t": -2.29,
+    "summe_r": -3.6,
+    "profit_factor": 0.13,
+    "trefferquote": 20.0,
+    "drawdown_r": 4.2
+   },
+   "aufwaerts": {
+    "trades": 5,
+    "mittel_r": -1.04,
+    "t": -73.93,
+    "summe_r": -5.2,
+    "profit_factor": 0.0,
+    "trefferquote": 0.0,
+    "drawdown_r": 5.2
+   },
+   "seitwaerts": {
+    "trades": 8,
+    "mittel_r": 0.943,
+    "t": 0.9,
+    "summe_r": 7.5,
+    "profit_factor": 2.49,
+    "trefferquote": 37.5,
+    "drawdown_r": 3.5
+   }
+  }
+ },
+ "2022-2024 (Auswahl, nicht unabhaengig)": {
+  "trades": 74,
+  "mittel_r": 0.163,
+  "t": 0.64,
+  "summe_r": 12.0,
+  "profit_factor": 1.25,
+  "trefferquote": 24.3,
+  "drawdown_r": 12.3,
+  "intervall90": [
+   -0.239,
+   0.615
+  ],
+  "doppelte_kosten_r": 0.078,
+  "besser_als_zufallsrichtung_pct": 65,
+  "ausstiege": {
+   "stop": 42,
+   "kanal": 23,
+   "ziel": 9
+  },
+  "long": {
+   "trades": 42,
+   "mittel_r": 0.301,
+   "t": 0.84,
+   "summe_r": 12.7,
+   "profit_factor": 1.47,
+   "trefferquote": 26.2,
+   "drawdown_r": 10.1
+  },
+  "short": {
+   "trades": 32,
+   "mittel_r": -0.019,
+   "t": -0.05,
+   "summe_r": -0.6,
+   "profit_factor": 0.97,
+   "trefferquote": 21.9,
+   "drawdown_r": 8.1
+  },
+  "phasen": {
+   "abwaerts": {
+    "trades": 15,
+    "mittel_r": -0.306,
+    "t": -0.66,
+    "summe_r": -4.6,
+    "profit_factor": 0.61,
+    "trefferquote": 13.3,
+    "drawdown_r": 6.2
+   },
+   "aufwaerts": {
+    "trades": 29,
+    "mittel_r": 0.436,
+    "t": 0.94,
+    "summe_r": 12.7,
+    "profit_factor": 1.68,
+    "trefferquote": 24.1,
+    "drawdown_r": 7.3
+   },
+   "seitwaerts": {
+    "trades": 30,
+    "mittel_r": 0.132,
+    "t": 0.35,
+    "summe_r": 4.0,
+    "profit_factor": 1.21,
+    "trefferquote": 30.0,
+    "drawdown_r": 5.6
+   }
+  }
+ },
+ "XRP DOGE BNB LINK 2022-2026": {
+  "trades": 141,
+  "mittel_r": -0.01,
+  "t": -0.06,
+  "summe_r": -1.4,
+  "profit_factor": 0.99,
+  "trefferquote": 22.7,
+  "drawdown_r": 20.3,
+  "intervall90": [
+   -0.284,
+   0.294
+  ],
+  "doppelte_kosten_r": -0.096,
+  "besser_als_zufallsrichtung_pct": 39,
+  "ausstiege": {
+   "kanal": 34,
+   "stop": 92,
+   "ziel": 15
+  },
+  "long": {
+   "trades": 82,
+   "mittel_r": 0.037,
+   "t": 0.15,
+   "summe_r": 3.0,
+   "profit_factor": 1.05,
+   "trefferquote": 19.5,
+   "drawdown_r": 18.5
+  },
+  "short": {
+   "trades": 59,
+   "mittel_r": -0.075,
+   "t": -0.31,
+   "summe_r": -4.4,
+   "profit_factor": 0.89,
+   "trefferquote": 27.1,
+   "drawdown_r": 15.9
+  },
+  "phasen": {
+   "abwaerts": {
+    "trades": 25,
+    "mittel_r": -0.404,
+    "t": -1.36,
+    "summe_r": -10.1,
+    "profit_factor": 0.47,
+    "trefferquote": 20.0,
+    "drawdown_r": 14.0
+   },
+   "aufwaerts": {
+    "trades": 45,
+    "mittel_r": -0.164,
+    "t": -0.56,
+    "summe_r": -7.4,
+    "profit_factor": 0.79,
+    "trefferquote": 17.8,
+    "drawdown_r": 14.9
+   },
+   "seitwaerts": {
+    "trades": 71,
+    "mittel_r": 0.226,
+    "t": 0.83,
+    "summe_r": 16.1,
+    "profit_factor": 1.33,
+    "trefferquote": 26.8,
+    "drawdown_r": 8.8
+   }
+  }
+ },
+ "Konto50 2025": {
+  "ende_eur": 49.17,
+  "drawdown_eur": 1.94,
+  "trades": 9,
+  "mittel_r": -0.369,
+  "t": -0.67,
+  "summe_r": -3.3,
+  "profit_factor": 0.55,
+  "trefferquote": 11.1,
+  "drawdown_r": 3.8,
+  "uebersprungen": {
+   "trend": 88,
+   "ETH: Unter Mindestorder": 24,
+   "technik": 54,
+   "BTC: Unter Mindestorder": 12,
+   "ETH: Budget oder Position unter 5 EUR bei diesem Stop-Abstand": 10,
+   "SOL: Budget oder Position unter 5 EUR bei diesem Stop-Abstand": 17,
+   "SOL: Unter Mindestorder": 11
+  }
+ },
+ "Konto50 2026": {
+  "ende_eur": 49.41,
+  "drawdown_eur": 1.67,
+  "trades": 9,
+  "mittel_r": -0.264,
+  "t": -0.48,
+  "summe_r": -2.4,
+  "profit_factor": 0.64,
+  "trefferquote": 11.1,
+  "drawdown_r": 6.5,
+  "uebersprungen": {
+   "trend": 72,
+   "technik": 34,
+   "SOL: Unter Mindestorder": 5,
+   "BTC: Unter Mindestorder": 4,
+   "SOL: Budget oder Position unter 5 EUR bei diesem Stop-Abstand": 5,
+   "BTC: Budget oder Position unter 5 EUR bei diesem Stop-Abstand": 2,
+   "ETH: Unter Mindestorder": 6,
+   "ETH: Budget oder Position unter 5 EUR bei diesem Stop-Abstand": 1
+  }
+ },
+ "Konto50 2022-2026": {
+  "ende_eur": 52.56,
+  "drawdown_eur": 3.37,
+  "trades": 47,
+  "mittel_r": 0.217,
+  "t": 0.72,
+  "summe_r": 10.2,
+  "profit_factor": 1.34,
+  "trefferquote": 23.4,
+  "drawdown_r": 10.1,
+  "uebersprungen": {
+   "vorlauf": 27,
+   "SOL: Budget oder Position unter 5 EUR bei diesem Stop-Abstand": 100,
+   "trend": 403,
+   "BTC: Unter Mindestorder": 30,
+   "ETH: Budget oder Position unter 5 EUR bei diesem Stop-Abstand": 32,
+   "BTC: Budget oder Position unter 5 EUR bei diesem Stop-Abstand": 6,
+   "technik": 177,
+   "ETH: Unter Mindestorder": 76,
+   "SOL: Unter Mindestorder": 25,
+   "SOL: Unter 5 EUR nach Rundung": 1,
+   "BTC: Unter 5 EUR nach Rundung": 1
+  }
+ },
+ "halten BTCUSDT": {
+  "2025": -6,
+  "2026": -32
+ },
+ "halten ETHUSDT": {
+  "2025": -11,
+  "2026": -44
+ },
+ "halten SOLUSDT": {
+  "2025": -34,
+  "2026": -42
+ }
+}

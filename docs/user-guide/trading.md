@@ -5,8 +5,9 @@ Spielgeld. Einen Echtgeldmodus gibt es im Code nicht. Der Dienst läuft getrennt
 vom JARVIS-Server, nutzt kein KI-Modell und verschickt keine Nachrichten.
 
 !!! danger "Nicht mit echtem Geld verwenden"
-    Im Backtest über elf Monate verliert die Strategie in jeder Variante den
-    Großteil des Budgets. Siehe [Ergebnisse](#ergebnisse).
+    Die Originalregeln verlieren im Backtest den Großteil des Budgets. Auch die
+    neue Trendstrategie besteht die unabhängige Prüfung nicht. Siehe
+    [Ergebnisbericht](../trading/ergebnisbericht.md).
 
 ## Schnellstart
 
@@ -17,6 +18,13 @@ jarvis trading log                      # jede Entscheidung mit Begründung
 jarvis trading kill "Grund"             # Notabschaltung, bleibt nach Neustart aktiv
 jarvis trading unlock --reason "..."    # nur manuell, nach Prüfung
 jarvis trading backtest --days 360
+```
+
+Trendstrategie mit 50 EUR virtuellem Kapital (eigenes Konto, eigener Zustand;
+`--kapital 50` auch bei `status`, `log`, `kill` und `unlock` angeben):
+
+```bash
+jarvis trading run --kapital 50 --strategie 4H/N55/2ATR/trend+technik
 ```
 
 ## Bitget Demo einrichten
@@ -90,7 +98,8 @@ der Heartbeat fehlt oder Fehler sich häufen.
 
 ## Ergebnisse
 
-Stand: 29. Dezember 2026.
+Stand: 29. Dezember 2026, nur Originalregeln. Die Optimierung vom 30. Dezember
+steht im [Ergebnisbericht](../trading/ergebnisbericht.md).
 
 ### Backtest
 
@@ -120,7 +129,7 @@ die heutigen, keine historischen.
 
 ### Tests
 
-103 automatische Tests, alle bestanden, in `tests/trading/`:
+Automatische Tests in `tests/trading/`:
 
 | Bereich | Geprüft |
 |---|---|

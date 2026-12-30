@@ -156,7 +156,7 @@ def build_plan(
     """Size and round one trade, always towards less risk; ``Veto`` if unfit."""
     notional = Decimal(str(rules.notional_eur(wallet, stop_pct))) * fx
     if not notional:
-        raise Veto("Budget zu klein")
+        raise Veto("Budget oder Position unter 5 EUR bei diesem Stop-Abstand")
     if fee < 0 or fee >= rules.COST:
         raise Veto("Gebühr über der Kostenannahme")
     slip = rules.COST - fee if max_slip is None else max_slip
