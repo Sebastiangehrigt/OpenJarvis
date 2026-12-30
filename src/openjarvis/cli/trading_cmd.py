@@ -5,6 +5,7 @@ from __future__ import annotations
 import functools
 import json
 import logging
+import re
 import sys
 import time
 from pathlib import Path
@@ -16,6 +17,7 @@ class Account(str):
     """``paper`` or ``demo`` plus the capital; each has its own directory."""
 
     capital: float | None = None
+    experiment: str | None = None
 
     @property
     def directory(self) -> Path:
@@ -25,7 +27,14 @@ class Account(str):
         name = (
             self if self == "demo" or self.capital is None else f"{self}-{self.capital:g}"
         )
-        return Path(DEFAULT_CONFIG_DIR) / "trading" / name
+        directory = Path(DEFAULT_CONFIG_DIR) / "trading" / name
+        if self.experiment is not None:
+            if self != "paper" or not re.fullmatch(
+                r"[a-z0-9][a-z0-9-]{0,47}", self.experiment
+            ):
+                raise ValueError("Ungültiges Paper-Experiment")
+            directory = directory / "experiments" / self.experiment
+        return directory
 
     def store(self):
         from openjarvis.trading.rules import BUDGET_EUR
@@ -67,12 +76,23 @@ def mode_option(command):
         type=click.FloatRange(35, 10_000),
         help="Virtuelles Kapital in EUR. Demo: nur 50 (20 handelbar, 30 Reserve).",
     )
+    @click.option(
+        "--experiment",
+        help="Getrenntes Paper-Journal: Kleinbuchstaben, Zahlen, Bindestrich.",
+    )
     @functools.wraps(command)
-    def wrapper(mode: str, kapital: float | None, **kwargs):
+    def wrapper(mode: str, kapital: float | None, experiment: str | None, **kwargs):
+        if experiment is not None and (
+            mode != "paper" or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,47}", experiment)
+        ):
+            raise click.UsageError(
+                "--experiment erlaubt nur Paper-Modus und sichere Namen."
+            )
         if mode == "demo" and kapital not in (None, 50.0):
             raise click.UsageError("Demo erlaubt nur 50 EUR (20 handelbar, 30 Reserve).")
         account = Account(mode)
         account.capital = kapital
+        account.experiment = experiment
         return command(mode=account, **kwargs)
 
     return wrapper
