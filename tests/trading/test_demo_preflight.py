@@ -8,6 +8,10 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 import httpx
+from click.testing import CliRunner
+
+from openjarvis.cli.trading_cmd import Account as CliAccount
+from openjarvis.cli.trading_cmd import trading
 
 from openjarvis.trading import rules
 from openjarvis.trading.bitget import BitgetDemo
@@ -41,6 +45,20 @@ class DemoPreflightTests(unittest.TestCase):
         check_demo_account(self.ex)
         self.assertEqual(self.ex.quote.call_count, len(rules.PAIRS))
         self.assert_no_writes()
+
+    def test_cli_fails_closed_and_reports_ready_without_orders(self):
+        with patch.object(CliAccount, "exchange", return_value=self.ex):
+            runner = CliRunner()
+            result = runner.invoke(trading, ["check", "--mode", "demo"])
+            self.assertEqual(result.exit_code, 0, result.output)
+            self.assertIn("keine Order", result.output)
+            self.ex.account.return_value = Account(
+                Decimal(100), frozenset({"withdraw"}), True, True
+            )
+            result = runner.invoke(trading, ["check", "--mode", "demo"])
+            self.assertEqual(result.exit_code, 1, result.output)
+            self.assertNotIn("Bereitschaft: OK", result.output)
+            self.assert_no_writes()
 
     def test_rejects_bad_permissions_modes_and_balance(self):
         bad = (
@@ -144,6 +162,46 @@ class DemoReceiptTests(unittest.TestCase):
                 list(run_selftest(self.ex, store))
         self.assertIsNone(state["demo_selftest_identity"])
         store.release.assert_called_once()
+
+    def test_selftest_receipt_requires_verified_and_closed_position(self):
+        for verified in (False, True):
+            with self.subTest(verified=verified):
+                state = {"wallet_eur": 20}
+                store = Mock(status="RUNNING")
+                store.get.side_effect = state.get
+                store.put.side_effect = state.__setitem__
+                store.unresolved.return_value = []
+                store.trades.return_value = [{"net_eur": -0.01}]
+                sup = Mock()
+                sup.monitoring.run.return_value = True
+                sup.execution.open.side_effect = lambda plan: state.__setitem__(
+                    "position", {"qty": "0.01", "symbol": "SOLUSDT",
+                                 "entry": "100", "verified": verified}
+                )
+                sup.execution.close.side_effect = lambda reason: state.__setitem__(
+                    "position", None
+                )
+                with (
+                    patch("openjarvis.trading.preflight.check_demo_account"),
+                    patch("openjarvis.trading.service.Supervisor", return_value=sup),
+                    patch.object(self.ex, "now_ms", return_value=1800000000000),
+                    patch.object(self.ex, "quote", return_value=SimpleNamespace(
+                        ask=Decimal("100")
+                    )),
+                ):
+                    if verified:
+                        list(run_selftest(self.ex, store))
+                        self.assertEqual(
+                            state["demo_selftest_identity"], self.ex.selftest_identity()
+                        )
+                    else:
+                        with self.assertRaises(RuntimeError):
+                            list(run_selftest(self.ex, store))
+                        self.assertIsNone(state["demo_selftest_identity"])
+                self.assertEqual(
+                    state["demo_account_identity"], self.ex.selftest_identity()
+                )
+                self.assertIsNone(state["position"])
 
     def test_private_api_error_does_not_echo_credentials(self):
         def answer(request):
