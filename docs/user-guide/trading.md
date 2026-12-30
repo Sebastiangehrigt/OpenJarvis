@@ -27,6 +27,19 @@ Trendstrategie mit 50 EUR virtuellem Kapital (eigenes Konto, eigener Zustand;
 jarvis trading run --kapital 50 --strategie 4H/N55/2ATR/trend+technik
 ```
 
+Für getrennte prospektive Papierexperimente immer einen eigenen Namen verwenden:
+
+```bash
+jarvis trading run --kapital 50 --experiment kandidat-a --strategie 4H/N55/2ATR/trend+technik
+jarvis trading status --kapital 50 --experiment kandidat-a
+```
+
+Der Name darf nur Kleinbuchstaben, Zahlen und Bindestriche enthalten. Auch
+`log`, `kill` und `unlock` brauchen denselben Namen und dasselbe Kapital.
+Der bisherige Paper-Zustand bleibt unverändert. Demo erlaubt keine Experimente.
+Neue Strategien und die Entscheidung über Gewinnfähigkeit folgen den
+[Lern- und Prüfregeln](../trading/lern-und-pruefregeln.md).
+
 ## Bitget Demo einrichten
 
 1. Bei Bitget in den Demo-Modus wechseln und dort einen **Demo-API-Schlüssel**
@@ -47,14 +60,47 @@ jarvis trading run --kapital 50 --strategie 4H/N55/2ATR/trend+technik
 
     ```bash
     set -a; . ~/.openjarvis/trading/demo.env; set +a
-    jarvis trading check --mode demo      # nur lesen
-    jarvis trading selftest --mode demo   # öffnen, SL/TP nachweisen, schließen
-    jarvis trading run --mode demo
+    jarvis trading check --mode demo --kapital 50
+    jarvis trading selftest --mode demo --kapital 50
     ```
 
-`selftest` ist vor dem Dauerbetrieb Pflicht: Er zeigt, ob Bitget die
-angehängten SL/TP so zurückmeldet, wie der Adapter es erwartet. Wenn nicht,
-schließt er die Position und sperrt den Handel.
+    Der erste Befehl liest nur: Er verweigert unzulässige Rechte, falsche
+    Kontomodi, offene Positionen/Orders, zu niedrigen Saldo, nicht handelbare
+    oder falsch konfigurierte Kontrakte, ungültige Marktdaten und zu hohe
+    Gebühren. Keine Order und keine Kontoeinstellung wird verändert.
+
+    Der zweite Befehl öffnet erst nach manueller Bestätigung eine kleine
+    Spielgeld-Position, weist SL/TP an der Börse nach, schließt und rechnet ab.
+    Ohne vollständigen Erfolg wird kein Selbsttest-Nachweis gespeichert.
+    Bei fehlendem Schutz wird geschlossen und der Handel gesperrt.
+
+5. Erst nach erfolgreichem technischen Selbsttest und unabhängiger
+   prospektiver Strategieprüfung einen Demo-Dauerlauf beauftragen:
+
+    ```bash
+    jarvis trading run --mode demo --kapital 50
+    jarvis trading status --mode demo --kapital 50
+    ```
+
+    Die Variante muss vorab festgelegt sein; die bisher getesteten Strategien
+    haben keinen Gewinnnachweis. Ein erfolgreicher technischer Selbsttest ist
+    kein Gewinnnachweis.
+
+**Virtuelles Budget:** 50 EUR insgesamt, davon 20 EUR als lokales aktives
+Handelsbudget und 30 EUR als geschützte Reserve. Der Dienst stoppt neue
+Einstiege bereits bei 2,50 EUR aktivem Restbudget. Die 50 EUR sind eine
+interne Rechengröße, keine Einzahlung; der separate Bitget-Demo-Saldo wird
+zusätzlich geprüft. `--kapital 50` und ohne diese Option verwenden bewusst
+dasselbe Demo-Journal. Andere Demo-Kapitalwerte sind nicht zugelassen. Der
+bestehende Stand wird nicht auf 50 EUR zurückgesetzt. Kurssprünge, Kosten
+und Funding können geplante Verluste übersteigen.
+
+Der Selbsttest-Nachweis ist technisch an das Demo-Journal und genau die
+geprüften Demo-Zugangsdaten gebunden. Ohne Nachweis gibt es keine neuen
+automatischen Demo-Einstiege; nur beim bekannten Zugang kann ein
+unterbrochener Selbsttest weiter abgeglichen werden. Bei Schlüsselwechsel
+den bisherigen Zugang und das Journal erst sauber abgleichen. Keine
+Journaldateien löschen oder zurücksetzen, um die Prüfung zu umgehen.
 
 ## Agenten
 
@@ -78,15 +124,18 @@ Originalregeln.
   Stop 1 %, Ziel 2 %, Ende nach 12 Kerzen, höchstens 0,25 EUR geplanter Verlust,
   Stopp bei 2,50 EUR. Kurssprünge können den geplanten Verlust übersteigen.
 - **Demo erzwungen:** Jede private Anfrage trägt `paptrading: 1`. Erreichbar
-  sind nur 12 Endpunkte, darunter keine Transfers, Auszahlungen, Kredite
-  oder Margin-Zuführungen.
+  sind nur 11 Endpunkte, darunter keine Transfers, Auszahlungen, Kredite,
+  Margin-Zuführungen oder Kontoeinstellungsänderungen.
 - **30 EUR Reserve:** Ein Einstieg, nach dem weniger als 30 EUR frei wären,
-  wird abgelehnt.
+  wird abgelehnt. Demo-Einstiegsgrößen verwenden nur das separat gebuchte
+  aktive Budget (anfangs 20 EUR), nicht den größeren Börsensaldo.
 - **Zeitüberschreitung:** Orders werden nie erneut gesendet, nur anhand ihrer ID
   abgefragt. Bitget verwirft sie 5 Sekunden nach dem Absenden.
 - **Fehlender Schutz:** Sperren, reduce-only schließen, Alarm.
 - **Alarme** stehen in `status` und im Protokoll. Es gibt keine Push-Nachricht.
-- **Gesperrt** heißt: keine Einstiege, offene Positionen werden weiter überwacht.
+- **Gesperrt** heißt: keine Einstiege, offene Positionen werden beim gebundenen
+  Demo-Zugang weiter überwacht. Die Schlüsselbindung verhindert Abgleich an
+  einem fremden Konto.
 
 ## Als Dienst
 
@@ -155,8 +204,8 @@ Automatische Tests in `tests/trading/`:
 - **Rückmeldung der SL/TP** (Menge, Preise) bei angehängten Orders: `selftest`.
 - **Automatisches Nachschießen:** Die API-Antwort enthält dazu kein Feld. Der
   Adapter schaltet es nie ein; bitte im Demo-Konto prüfen, dass es aus ist.
-- **Hebel setzen** kann mehr Rechte als `uta_trade` verlangen. Deshalb 2x vorab
-  im Konto einstellen.
+- **Hebel setzen:** Der Demo-Adapter ändert keine Kontoeinstellungen mehr.
+  Deshalb isolierte Margin mit 2x vorab im Demo-Konto einstellen.
 
 ### Unterschiede im Demo-Markt
 
