@@ -15,6 +15,7 @@ from openjarvis.trading.analysis import (
     TrendAgent,
     Veto,
 )
+from openjarvis.trading.bitget import BitgetDemo
 from openjarvis.trading.execution import ExecutionAgent
 from openjarvis.trading.models import Exchange
 from openjarvis.trading.monitoring import BAR_SETTLE_MS, MonitoringAgent
@@ -46,8 +47,21 @@ class Supervisor:
 
     def tick(self) -> str:
         """One cycle. Monitoring always runs first and must report clean."""
+        demo = isinstance(self.ex, BitgetDemo)
+        if (
+            demo
+            and self.store.get("demo_account_identity") != self.ex.selftest_identity()
+        ):
+            # Never reconcile an existing journal against an unbound/different account.
+            return "Demo-Zugang nicht gebunden; zuerst Selbsttest"
         if not self.monitoring.run():
             return "beobachten"
+        if (
+            demo
+            and self.store.get("demo_selftest_identity") != self.ex.selftest_identity()
+        ):
+            # An interrupted selftest can be reconciled, but cannot open new positions.
+            return "Demo-Selbsttest fehlt; keine neuen Positionen"
         tr = self.trend_rules
         step = tr.step if tr else rules.STEP
         now = self.ex.now_ms()
