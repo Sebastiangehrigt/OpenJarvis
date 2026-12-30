@@ -98,6 +98,34 @@ class DemoPreflightTests(unittest.TestCase):
         self.assertIn("50.00 EUR (virtuell)", status.output)
         self.assertIn("20.00 EUR (Spielgeld, ohne 30 EUR Reserve)", status.output)
 
+    def test_paper_experiments_have_distinct_journals(self):
+        default, first, second = [CliAccount("paper") for _ in range(3)]
+        for account in (default, first, second):
+            account.capital = 50
+        first.experiment, second.experiment = "candidate-a", "candidate-b"
+        self.assertEqual(
+            first.directory, default.directory / "experiments" / "candidate-a"
+        )
+        self.assertEqual(
+            second.directory, default.directory / "experiments" / "candidate-b"
+        )
+        self.assertEqual(len({default.directory, first.directory, second.directory}), 3)
+
+    def test_experiments_refuse_demo_and_path_traversal(self):
+        runner = CliRunner()
+        with patch.object(CliAccount, "exchange", return_value=self.ex) as factory:
+            for mode, slug in (("demo", "candidate-a"), ("paper", "../outside")):
+                result = runner.invoke(
+                    trading, ["check", "--mode", mode, "--experiment", slug]
+                )
+                self.assertEqual(result.exit_code, 2, result.output)
+            factory.assert_not_called()
+        for mode, slug in (("demo", "candidate-a"), ("paper", "../outside")):
+            account = CliAccount(mode)
+            account.experiment = slug
+            with self.assertRaises(ValueError):
+                _ = account.directory
+
     def test_trend_funding_veto_extends_beyond_legacy_hour(self):
         now = 1800000000000
         self.ex.now_ms.return_value = now
