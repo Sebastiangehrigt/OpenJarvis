@@ -29,7 +29,7 @@ class AlreadyRunning(RuntimeError):
 
 
 class Store:
-    def __init__(self, directory: Path) -> None:
+    def __init__(self, directory: Path, budget: float = rules.BUDGET_EUR) -> None:
         self.dir = Path(directory)
         self.dir.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.kill_file = self.dir / "KILL"
@@ -59,7 +59,7 @@ class Store:
         )
         self.db.execute(
             "INSERT OR IGNORE INTO state VALUES('wallet_eur', ?)",
-            (json.dumps(rules.BUDGET_EUR),),
+            (json.dumps(budget),),
         )
 
     # -- process lock ---------------------------------------------------

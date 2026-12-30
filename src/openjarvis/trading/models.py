@@ -118,6 +118,7 @@ class EntryPlan:
     target: Decimal
     signal_bar: int
     eur_usdt: Decimal
+    strategy: str = "original"
 
     @property
     def client_oid(self) -> str:

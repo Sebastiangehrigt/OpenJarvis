@@ -6,10 +6,13 @@ from decimal import Decimal
 
 from openjarvis.trading import rules
 from openjarvis.trading import store as st
+from openjarvis.trading.analysis import WINDOW
 from openjarvis.trading.execution import ExecutionAgent
 from openjarvis.trading.models import Exchange, ExchangeError, Protection
+from openjarvis.trading.trend import TrendRules
 
 RESULT_WAIT_MS = 300_000
+BAR_SETTLE_MS = 3_000  # give the exchange time to publish the closed bar
 
 
 class MonitoringAgent:
@@ -57,7 +60,9 @@ class MonitoringAgent:
             self._finish(pos)
         elif self.store.status == st.KILLED:
             self.execution.close("Notabschaltung")
-        elif rules.time_exit_due(pos["signal_bar"], self.ex.now_ms()):
+        elif pos["strategy"] == "original" and rules.time_exit_due(
+            pos["signal_bar"], self.ex.now_ms()
+        ):
             self.execution.close("Zeitlimit")
         else:
             actual = self.execution.actual(pos)
@@ -66,11 +71,30 @@ class MonitoringAgent:
             elif actual and actual.qty > Decimal(pos["qty"]):
                 self.store.lock("Position größer als eigene Order", self.ex.now_ms())
                 self.execution.close("Position größer als eigene Order")
-            else:
-                self.execution.protect()
+            elif self.execution.protect() and pos["strategy"] != "original":
+                self._channel_exit()
         pos = self.store.get("position")
         if pos and self.execution.actual(pos) is None:
             self._finish(pos)
+
+    def _channel_exit(self) -> None:
+        """Check every bar closed since the last check, also after downtime."""
+        pos = self.store.get("position")
+        if not pos:
+            return
+        tr = TrendRules.from_name(pos["strategy"])
+        now = self.ex.now_ms()
+        last = now // tr.step * tr.step - tr.step
+        if last <= pos["checked"] or now - last - tr.step < BAR_SETTLE_MS:
+            return
+        rows = self.ex.candles(pos["symbol"], tr.interval, WINDOW)
+        for i in range(tr.exit_n + 1, len(rows) + 1):
+            if rows[i - 1][0] > pos["checked"] and tr.exit_signal(
+                pos["direction"], rows[:i]
+            ):
+                self.execution.close("Kanalbruch")
+                return
+        self.store.put("position", {**pos, "checked": rows[-1][0]})
 
     def _finish(self, pos: dict) -> None:
         """Book the exchange's own net result once the position is gone."""
@@ -118,7 +142,9 @@ class MonitoringAgent:
             now,
         )
         # As in the original, the bar of the exit is not scanned for signals.
-        exit_bar = closed.closed_ts // rules.STEP * rules.STEP
+        original = pos["strategy"] == "original"
+        step = rules.STEP if original else TrendRules.from_name(pos["strategy"]).step
+        exit_bar = closed.closed_ts // step * step
         self.store.put("last_bar", max(self.store.get("last_bar", 0), exit_bar))
         self.store.event(now, "INFO", "trade", {"net_eur": net, "wallet": wallet})
         if wallet <= rules.HALT_EUR:

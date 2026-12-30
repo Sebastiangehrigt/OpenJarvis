@@ -20,6 +20,8 @@ from openjarvis.trading.models import (
 
 FEE = Decimal("0.0006")
 D = Decimal
+FUNDING_MS = 8 * 3_600_000
+GAP_MS = 180_000
 
 
 class PaperExchange:
@@ -59,7 +61,9 @@ class PaperExchange:
         return quote.ask if side == 1 else quote.bid
 
     def step(self) -> None:
-        """Trigger TP/SL at the current quote (including gaps past the stop)."""
+        """Charge funding, then trigger TP/SL at the current quote."""
+        self._funding()
+        self._catch_up()
         for prot in list(self.s["prot"]):
             pos = self.s["pos"]
             if not pos or prot not in self.s["prot"]:
@@ -72,6 +76,48 @@ class PaperExchange:
             ):
                 self.s["prot"].remove(prot)
                 self._reduce(D(prot["qty"]), price)
+
+    def _funding(self) -> None:
+        pos, now = self.s["pos"], self.now_ms()
+        if not pos or now < pos["funding_ts"]:
+            return
+        fresh = self.market.funding(pos["symbol"])
+        events = 1 + (now - pos["funding_ts"]) // FUNDING_MS
+        price = self._touch(pos["symbol"], -pos["d"])
+        cost = pos["d"] * D(str(pos["funding_rate"])) * D(pos["qty"]) * price * events
+        pos["funding"] = str(D(pos["funding"]) - cost)
+        pos["funding_ts"], pos["funding_rate"] = fresh.next_ts, fresh.rate
+        self.s["balance"] = str(D(self.s["balance"]) - cost)
+        self._save()
+
+    def _catch_up(self) -> None:
+        """After downtime, replay missed bars; the stop wins within a bar."""
+        now, last = self.now_ms(), self.s.get("seen", 0)
+        self.s["seen"] = now
+        pos = self.s["pos"]
+        if not pos or not last or now - last < GAP_MS:
+            return
+        interval, step = (
+            ("5m", 300_000) if now - last < 8 * 3_600_000 else ("1H", 3_600_000)
+        )
+        rows = self.market.candles(pos["symbol"], interval, 100)
+        if rows[0][0] > last:
+            raise ExchangeError("Ausfall zu lang für lückenloses Nachholen")
+        d, prot = pos["d"], self.s["prot"]
+        for t, o, high, low, _, _ in rows:
+            if t + step <= last or not self.s["prot"]:
+                continue
+            stop, target = D(prot[0]["stop"]), D(prot[0]["target"])
+            worst, best = (low, high) if d == 1 else (high, low)
+            if (D(str(worst)) - stop) * d <= 0:
+                gap = D(str(o)) if t > last else stop
+                self._reduce(
+                    D(pos["qty"]), min(gap, stop) if d == 1 else max(gap, stop)
+                )
+                return
+            if t > last and (D(str(best)) - target) * d >= 0:
+                self._reduce(D(pos["qty"]), target)
+                return
 
     def _reduce(self, qty: Decimal, price: Decimal) -> Decimal:
         pos = self.s["pos"]
@@ -95,9 +141,10 @@ class PaperExchange:
                     str(size),
                     pos["avg"],
                     str(D(pos["exit_value"]) / size),
-                    str(D(pos["gross"]) - D(pos["fees"])),
+                    str(D(pos["gross"]) - D(pos["fees"]) + D(pos["funding"])),
                     pos["fees"],
                     self.now_ms(),
+                    pos["funding"],
                 ]
             )
             self.s["pos"], self.s["prot"] = None, []
@@ -159,7 +206,7 @@ class PaperExchange:
 
     def closed_positions(self, symbol: str, since_ms: int) -> list[ClosedPosition]:
         return [
-            ClosedPosition(c[0], c[1], *map(D, c[2:7]), D(0), c[7])
+            ClosedPosition(c[0], c[1], *map(D, c[2:7]), D(c[8]), c[7])
             for c in self.s["closed"]
             if c[0] == symbol and c[7] >= since_ms
         ]
@@ -177,6 +224,7 @@ class PaperExchange:
         if plan.client_oid in self.s["orders"]:
             raise ExchangeError("duplicate clientOid")
         price = self._touch(plan.symbol, plan.direction)
+        funding = self.market.funding(plan.symbol)
         qty = plan.qty
         if (price - plan.limit) * plan.direction > 0:
             qty = D(0)
@@ -194,6 +242,9 @@ class PaperExchange:
                 "avg": str(price),
                 "exit_value": "0",
                 "gross": "0",
+                "funding": "0",
+                "funding_ts": funding.next_ts,
+                "funding_rate": funding.rate,
                 "fees": str(fee),
             }
             self.s["seq"] += 1

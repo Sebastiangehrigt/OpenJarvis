@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from decimal import Decimal
+from typing import Any
 
 from openjarvis.trading import indicators as ind
 from openjarvis.trading import rules
@@ -49,8 +50,8 @@ class MarketDataAgent:
     def __init__(self, exchange: Exchange) -> None:
         self.ex = exchange
 
-    def snapshot(self, bar: int) -> dict[str, list[Row]]:
-        markets = {s: self.ex.candles(s, "5m", WINDOW) for s in rules.PAIRS}
+    def snapshot(self, bar: int, interval: str = "5m") -> dict[str, list[Row]]:
+        markets = {s: self.ex.candles(s, interval, WINDOW) for s in rules.PAIRS}
         if {rows[-1][0] for rows in markets.values()} != {bar}:
             raise ExchangeError("Kerzen noch nicht synchron")
         return markets
@@ -150,6 +151,7 @@ def build_plan(
     stop_pct: float = rules.STOP_PCT,
     target_pct: float = rules.TARGET_PCT,
     max_slip: float | None = None,
+    strategy: str = "original",
 ) -> EntryPlan:
     """Size and round one trade, always towards less risk; ``Veto`` if unfit."""
     notional = Decimal(str(rules.notional_eur(wallet, stop_pct))) * fx
@@ -176,7 +178,9 @@ def build_plan(
         raise Veto(f"Unter Mindestorder ({qty} {symbol})")
     if value / fx < Decimal(str(rules.MIN_NOTIONAL_EUR)):
         raise Veto("Unter 5 EUR nach Rundung")
-    return EntryPlan(symbol, direction, qty, limit, stop, target, signal_bar, fx)
+    return EntryPlan(
+        symbol, direction, qty, limit, stop, target, signal_bar, fx, strategy
+    )
 
 
 class RiskAgent:
@@ -188,8 +192,15 @@ class RiskAgent:
         self.ex = exchange
 
     def plan(
-        self, symbol: str, direction: int, close: float, bar: int, wallet: float
+        self,
+        symbol: str,
+        direction: int,
+        close: float,
+        bar: int,
+        wallet: float,
+        **levels: Any,
     ) -> EntryPlan:
+        """``levels`` (stop, target, slippage) go to ``build_plan`` unchanged."""
         ex = self.ex
         account = ex.account()
         extra = account.permissions - ALLOWED_PERMISSIONS
@@ -223,6 +234,7 @@ class RiskAgent:
             fx=fx,
             inst=inst,
             worst_price=quote.ask,
+            **levels,
         )
         touch = quote.ask if direction == 1 else quote.bid
         if (touch - plan.limit) * direction > 0:

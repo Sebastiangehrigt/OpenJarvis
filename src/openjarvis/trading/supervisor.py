@@ -7,6 +7,7 @@ from collections.abc import Callable
 
 from openjarvis.trading import rules
 from openjarvis.trading.analysis import (
+    WINDOW,
     MarketDataAgent,
     Report,
     RiskAgent,
@@ -16,11 +17,12 @@ from openjarvis.trading.analysis import (
 )
 from openjarvis.trading.execution import ExecutionAgent
 from openjarvis.trading.models import Exchange
-from openjarvis.trading.monitoring import MonitoringAgent
+from openjarvis.trading.monitoring import BAR_SETTLE_MS, MonitoringAgent
 from openjarvis.trading.store import Store
+from openjarvis.trading.trend import MAX_SLIP, TARGET_R, TrendRules
 
 MAX_SIGNAL_AGE_MS = 90_000
-BAR_SETTLE_MS = 3_000  # give the exchange time to publish the closed bar
+TREND_SIGNAL_AGE_MS = 300_000
 
 
 class Supervisor:
@@ -30,9 +32,11 @@ class Supervisor:
         store: Store,
         *,
         confirm: bool = True,
+        trend_rules: TrendRules | None = None,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self.ex, self.store, self.confirm = exchange, store, confirm
+        self.trend_rules = trend_rules
         self.market = MarketDataAgent(exchange)
         self.technical = TechnicalAgent()
         self.trend = TrendAgent()
@@ -44,24 +48,40 @@ class Supervisor:
         """One cycle. Monitoring always runs first and must report clean."""
         if not self.monitoring.run():
             return "beobachten"
+        tr = self.trend_rules
+        step = tr.step if tr else rules.STEP
         now = self.ex.now_ms()
-        bar = now // rules.STEP * rules.STEP - rules.STEP
-        settled = now - (bar + rules.STEP) >= BAR_SETTLE_MS
+        bar = now // step * step - step
+        settled = now - (bar + step) >= BAR_SETTLE_MS
         if self.store.get("last_bar", 0) >= bar or not settled:
             return "warten"
-        markets = self.market.snapshot(bar)
+        markets = self.market.snapshot(bar, tr.interval if tr else "5m")
         # Consumed before any decision: a crash can skip a signal, not repeat it.
         self.store.put("last_bar", bar)
-        candidate = rules.select(markets)
+        candidate = tr.select(markets) if tr else rules.select(markets)
         if candidate is None:
             return "kein Signal"
         symbol, direction = candidate
-        if now - (bar + rules.STEP) > MAX_SIGNAL_AGE_MS:
+        limit = TREND_SIGNAL_AGE_MS if tr else MAX_SIGNAL_AGE_MS
+        if now - (bar + step) > limit:
             return self._decide(symbol, direction, bar, [], "Signal zu alt")
 
         reports = [Report(self.market.name, True)]
         rows = markets[symbol]
-        if self.confirm:
+        levels: dict = {}
+        if tr:
+            stop = tr.stop_pct(rows)
+            levels = {
+                "stop_pct": stop,
+                "target_pct": TARGET_R * stop,
+                "max_slip": MAX_SLIP,
+                "strategy": tr.name,
+            }
+            higher = self.ex.candles(symbol, tr.higher, WINDOW)
+            reports += tr.reports(direction, rows, higher)
+            if not all(r.ok for r in reports):
+                return self._decide(symbol, direction, bar, reports, "abgelehnt")
+        elif self.confirm:
             higher = self.market.higher(symbol)
             reports.append(self.technical.assess(direction, rows, higher["1H"]))
             reports.append(self.trend.assess(direction, higher))
@@ -69,7 +89,12 @@ class Supervisor:
                 return self._decide(symbol, direction, bar, reports, "abgelehnt")
         try:
             plan = self.risk.plan(
-                symbol, direction, rows[-1][4], bar, self.store.get("wallet_eur")
+                symbol,
+                direction,
+                rows[-1][4],
+                bar,
+                self.store.get("wallet_eur"),
+                **levels,
             )
         except Veto as veto:
             reports.append(Report(self.risk.name, False, [str(veto)]))

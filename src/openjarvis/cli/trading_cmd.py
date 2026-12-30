@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import json
 import logging
 import sys
@@ -11,16 +12,28 @@ from pathlib import Path
 import click
 
 
-def _directory(mode: str) -> Path:
-    from openjarvis.core.config import DEFAULT_CONFIG_DIR
+class Account(str):
+    """``paper`` or ``demo`` plus the capital; each has its own directory."""
 
-    return Path(DEFAULT_CONFIG_DIR) / "trading" / mode
+    capital: float | None = None
 
+    @property
+    def directory(self) -> Path:
+        from openjarvis.core.config import DEFAULT_CONFIG_DIR
 
-def _store(mode: str):
-    from openjarvis.trading.store import Store
+        name = self if self.capital is None else f"{self}-{self.capital:g}"
+        return Path(DEFAULT_CONFIG_DIR) / "trading" / name
 
-    return Store(_directory(mode))
+    def store(self):
+        from openjarvis.trading.rules import BUDGET_EUR
+        from openjarvis.trading.store import Store
+
+        return Store(self.directory, self.capital or BUDGET_EUR)
+
+    def exchange(self):
+        from openjarvis.trading.service import make_exchange
+
+        return make_exchange(str(self), self.directory, self.capital)
 
 
 def _log_to_stdout() -> None:
@@ -33,13 +46,30 @@ def _log_to_stdout() -> None:
     service_log.propagate = False
 
 
-mode_option = click.option(
-    "--mode",
-    type=click.Choice(["paper", "demo"]),
-    default="paper",
-    show_default=True,
-    help="paper: lokale Simulation ohne Konto. demo: Bitget Demo Trading.",
-)
+def mode_option(command):
+    """Add ``--mode`` and ``--kapital`` and pass them on as one ``Account``."""
+
+    @click.option(
+        "--mode",
+        type=click.Choice(["paper", "demo"]),
+        default="paper",
+        show_default=True,
+        help="paper: lokale Simulation ohne Konto. demo: Bitget Demo Trading.",
+    )
+    @click.option(
+        "--kapital",
+        type=click.FloatRange(35, 10_000),
+        help="Virtuelles Kapital in EUR, nur paper. Ohne Angabe: 20 EUR Budget.",
+    )
+    @functools.wraps(command)
+    def wrapper(mode: str, kapital: float | None, **kwargs):
+        if kapital is not None and mode != "paper":
+            raise click.UsageError("--kapital gilt nur für --mode paper.")
+        account = Account(mode)
+        account.capital = kapital
+        return command(mode=account, **kwargs)
+
+    return wrapper
 
 
 @click.group()
@@ -50,32 +80,40 @@ def trading() -> None:
 @trading.command()
 @mode_option
 @click.option("--ohne-filter", is_flag=True, help="Nur die Originalregeln handeln.")
-def run(mode: str, ohne_filter: bool) -> None:
+@click.option(
+    "--strategie",
+    default="original",
+    show_default=True,
+    help='"original" oder Trendregel, z. B. "4H/N20/2ATR/trend".',
+)
+def run(mode: Account, ohne_filter: bool, strategie: str) -> None:
     """Handelsdienst im Vordergrund starten (Strg+C beendet ihn)."""
     from openjarvis.trading.bitget import DemoOnlyError
-    from openjarvis.trading.service import Service, make_exchange
+    from openjarvis.trading.models import ExchangeError
+    from openjarvis.trading.service import Service
     from openjarvis.trading.store import AlreadyRunning
+    from openjarvis.trading.trend import TrendRules
 
-    store = _store(mode)
+    store = mode.store()
     try:
-        exchange = make_exchange(mode, _directory(mode))
+        trend = None if strategie == "original" else TrendRules.from_name(strategie)
+        exchange = mode.exchange()
         _log_to_stdout()
-        Service(exchange, store, confirm=not ohne_filter).run()
-    except (DemoOnlyError, AlreadyRunning) as exc:
+        Service(exchange, store, confirm=not ohne_filter, trend_rules=trend).run()
+    except (DemoOnlyError, AlreadyRunning, ExchangeError, ValueError) as exc:
         raise click.ClickException(str(exc)) from exc
 
 
 @trading.command()
 @mode_option
-def check(mode: str) -> None:
+def check(mode: Account) -> None:
     """Zugang, Konto und Kontrakte nur lesend prüfen. Sendet keine Order."""
     from openjarvis.trading import rules
     from openjarvis.trading.bitget import DemoOnlyError
     from openjarvis.trading.models import ExchangeError
-    from openjarvis.trading.service import make_exchange
 
     try:
-        ex = make_exchange(mode, _directory(mode))
+        ex = mode.exchange()
         account = ex.account()
         click.echo(f"Konto: {account}")
         click.echo(f"USDT je EUR: {ex.eur_usdt()}")
@@ -95,16 +133,16 @@ def check(mode: str) -> None:
 @click.confirmation_option(
     prompt="Eine kleine Spielgeld-Position öffnen und schließen?"
 )
-def selftest(mode: str) -> None:
+def selftest(mode: Account) -> None:
     """Einmal öffnen, SL/TP an der Börse nachweisen, schließen, abrechnen."""
     from openjarvis.trading.bitget import DemoOnlyError
     from openjarvis.trading.models import ExchangeError
-    from openjarvis.trading.service import make_exchange, run_selftest
+    from openjarvis.trading.service import run_selftest
     from openjarvis.trading.store import AlreadyRunning
 
     try:
-        exchange = make_exchange(mode, _directory(mode))
-        for line in run_selftest(exchange, _store(mode)):
+        exchange = mode.exchange()
+        for line in run_selftest(exchange, mode.store()):
             click.echo(line)
     except (DemoOnlyError, ExchangeError, AlreadyRunning, RuntimeError) as exc:
         raise click.ClickException(str(exc)) from exc
@@ -112,11 +150,11 @@ def selftest(mode: str) -> None:
 
 @trading.command()
 @mode_option
-def status(mode: str) -> None:
+def status(mode: Account) -> None:
     """Zustand, Budget, Position, Trades und letzte Alarme anzeigen."""
     from openjarvis.trading.service import health
 
-    store = _store(mode)
+    store = mode.store()
     trades = store.trades()
     click.echo(f"Status:    {store.status}  {store.get('lock_reason') or ''}")
     click.echo(f"Dienst:    {health(store)[1]}")
@@ -134,18 +172,18 @@ def status(mode: str) -> None:
 @trading.command()
 @mode_option
 @click.option("--limit", default=20, show_default=True)
-def log(mode: str, limit: int) -> None:
+def log(mode: Account, limit: int) -> None:
     """Entscheidungen und Ereignisse als JSON-Zeilen ausgeben."""
-    for e in reversed(_store(mode).events(limit)):
+    for e in reversed(mode.store().events(limit)):
         click.echo(json.dumps(e, ensure_ascii=False))
 
 
 @trading.command()
 @mode_option
 @click.argument("reason", default="manuell")
-def kill(mode: str, reason: str) -> None:
+def kill(mode: Account, reason: str) -> None:
     """Notabschaltung: Position schließen, keine neuen Einstiege."""
-    _store(mode).kill(reason)
+    mode.store().kill(reason)
     click.echo(
         "Notabschaltung gespeichert. Der laufende Dienst schließt eine offene "
         "Position im nächsten Zyklus; läuft er nicht, beim nächsten Start."
@@ -155,10 +193,10 @@ def kill(mode: str, reason: str) -> None:
 @trading.command()
 @mode_option
 @click.option("--reason", required=True, help="Begründung für das Protokoll.")
-def unlock(mode: str, reason: str) -> None:
+def unlock(mode: Account, reason: str) -> None:
     """Sperre nach manueller Prüfung aufheben."""
     try:
-        _store(mode).unlock(int(time.time() * 1000), reason)
+        mode.store().unlock(int(time.time() * 1000), reason)
     except RuntimeError as exc:
         raise click.ClickException(str(exc)) from exc
     click.echo("Freigegeben.")
@@ -166,11 +204,11 @@ def unlock(mode: str, reason: str) -> None:
 
 @trading.command()
 @mode_option
-def health(mode: str) -> None:
+def health(mode: Account) -> None:
     """Exit-Code 1, wenn der Dienst nicht gesund ist (für Überwachung)."""
     from openjarvis.trading.service import health as check_health
 
-    ok, text = check_health(_store(mode))
+    ok, text = check_health(mode.store())
     click.echo(text)
     sys.exit(0 if ok else 1)
 
@@ -194,7 +232,7 @@ def backtest(days: int, synthetic: bool, refresh: bool) -> None:
             result = bt.report(data, bt.SYNTHETIC_INSTRUMENTS, 1.17)
         else:
             market = BitgetPublic()
-            directory = _directory("history") / f"{days}d"
+            directory = Account("history").directory / f"{days}d"
             if refresh or not (directory / f"{rules.PAIRS[-1]}-5m.csv.gz").exists():
                 bt.save(bt.download(market, days), directory)
             data = bt.load(directory)

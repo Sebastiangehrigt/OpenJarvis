@@ -160,6 +160,8 @@ class ExecutionAgent:
                 "signal_bar": int(plan["signal_bar"]),
                 "eur_usdt": plan["eur_usdt"],
                 "opened": row["created"],
+                "strategy": plan.get("strategy", "original"),
+                "checked": previous.get("checked", int(plan["signal_bar"])),
                 "verified": previous.get("verified", False),
             },
         )

@@ -9,6 +9,7 @@ import sqlite3
 import threading
 import time
 from collections.abc import Callable, Iterator
+from decimal import Decimal
 from pathlib import Path
 
 from openjarvis.trading import rules
@@ -18,6 +19,7 @@ from openjarvis.trading.models import Exchange, ExchangeError
 from openjarvis.trading.paper import PaperExchange
 from openjarvis.trading.store import Store
 from openjarvis.trading.supervisor import Supervisor
+from openjarvis.trading.trend import TrendRules
 
 logger = logging.getLogger("openjarvis.trading")
 POLL_SECONDS = 30
@@ -25,9 +27,14 @@ STALL_SECONDS = 300
 EXIT_STALLED = 70
 
 
-def make_exchange(mode: str, directory: Path) -> Exchange:
+def make_exchange(mode: str, directory: Path, capital: float | None = None) -> Exchange:
+    """``capital`` (EUR) sets the whole paper account; default 1000 USDT."""
     if mode == "paper":
-        return PaperExchange(BitgetPublic(), directory / "paper.json")
+        market, path = BitgetPublic(), directory / "paper.json"
+        if capital is None or path.exists():
+            return PaperExchange(market, path)
+        balance = Decimal(str(capital)) * market.eur_usdt()
+        return PaperExchange(market, path, str(balance.quantize(Decimal("0.01"))))
     if mode == "demo":
         return BitgetDemo.from_env()
     raise DemoOnlyError(f"Modus {mode!r} ist nicht verfügbar.")
@@ -98,13 +105,16 @@ class Service:
         store: Store,
         *,
         confirm: bool = True,
+        trend_rules: TrendRules | None = None,
         poll: float = POLL_SECONDS,
         abort: Callable[[int], None] = os._exit,
         stall: float = STALL_SECONDS,
     ) -> None:
         self.store, self.poll, self.abort, self.stall = store, poll, abort, stall
         self.exchange = exchange
-        self.supervisor = Supervisor(exchange, store, confirm=confirm)
+        self.supervisor = Supervisor(
+            exchange, store, confirm=confirm, trend_rules=trend_rules
+        )
         self.stop = threading.Event()
         self.errors = 0
         self._progress = time.monotonic()

@@ -43,6 +43,14 @@ class TrendRules:
     def name(self) -> str:
         return f"{self.interval}/N{self.entry_n}/{self.stop_atr:g}ATR/{self.filter}"
 
+    @classmethod
+    def from_name(cls, name: str) -> TrendRules:
+        interval, n, stop, filt = name.split("/")
+        out = cls(interval, int(n[1:]), float(stop.removesuffix("ATR")), filt)
+        if out.name != name or interval not in HIGHER or filt not in FILTERS:
+            raise ValueError(f"Unbekannte Strategie {name!r}")
+        return out
+
     def breakout(self, rows: list[Row]) -> int:
         prev, close = rows[-self.entry_n - 1 : -1], rows[-1][4]
         return (close > max(r[2] for r in prev)) - (close < min(r[3] for r in prev))
