@@ -13,6 +13,7 @@ from typing import Any
 
 from openjarvis.trading import indicators as ind
 from openjarvis.trading import rules
+from openjarvis.trading.bitget import BitgetDemo
 from openjarvis.trading.models import (
     EntryPlan,
     Exchange,
@@ -216,7 +217,14 @@ class RiskAgent:
             raise Veto("Kontrakt nicht handelbar")
         fee, fx, funding = ex.taker_fee(symbol), ex.eur_usdt(), ex.funding(symbol)
         horizon = (rules.MAX_BARS + 1) * rules.STEP
-        due = funding.next_ts <= ex.now_ms() + horizon
+        # Trend positions are not subject to the original 65-minute time exit.
+        # Assume the next funding occurs during any trend position; a
+        # currently expensive adverse rate must veto the entry.
+        # Future funding can still change, so this is not a loss guarantee.
+        due = (
+            levels.get("strategy", "original") != "original"
+            or funding.next_ts <= ex.now_ms() + horizon
+        )
         if due and funding.rate * direction > MAX_FUNDING:
             raise Veto(f"Funding {funding.rate:.4%} fällt in die Haltedauer")
 
@@ -248,6 +256,8 @@ class RiskAgent:
             raise Veto("Freier Saldo würde die 30-EUR-Reserve berühren")
 
         if ex.isolated_leverage(symbol) != rules.LEVERAGE:
+            if isinstance(ex, BitgetDemo):
+                raise Veto("Isolierten 2x-Hebel im Demo-Konto manuell einstellen")
             ex.set_leverage(symbol, rules.LEVERAGE)
             if ex.isolated_leverage(symbol) != rules.LEVERAGE:
                 raise Veto("Isolierter 2x-Hebel nicht bestätigt")
