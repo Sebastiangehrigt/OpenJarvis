@@ -61,11 +61,18 @@ def run_selftest(
         if isinstance(exchange, BitgetDemo):
             from openjarvis.trading.preflight import check_demo_account
 
+            identity = exchange.selftest_identity()
+            bound = store.get("demo_account_identity")
+            if bound is not None and bound != identity:
+                raise RuntimeError("Demo-Zugang passt nicht zum vorhandenen Journal")
             # A failed or interrupted re-test invalidates the old receipt.
             store.put("demo_selftest_identity", None)
             if store.get("position") or store.unresolved():
                 raise RuntimeError("Erst offene Demo-Positionen und Orders abgleichen")
             check_demo_account(exchange)
+            # Binding precedes the first order so this account can be reconciled
+            # even if the demo selftest is interrupted before the receipt exists.
+            store.put("demo_account_identity", identity)
         sup = Supervisor(exchange, store, sleep=sleep)
         if not sup.monitoring.run():
             raise RuntimeError("Konto nicht leer oder Handel gesperrt (siehe status)")
