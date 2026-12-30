@@ -74,17 +74,17 @@ Neue Strategien und die Entscheidung über Gewinnfähigkeit folgen den
     Ohne vollständigen Erfolg wird kein Selbsttest-Nachweis gespeichert.
     Bei fehlendem Schutz wird geschlossen und der Handel gesperrt.
 
-5. Erst nach erfolgreichem technischen Selbsttest und unabhängiger
-   prospektiver Strategieprüfung einen Demo-Dauerlauf beauftragen:
+5. Erst nach erfolgreichem technischen Selbsttest und vorab protokollierter
+   Strategie einen Demo-Dauerlauf als prospektiven Test beauftragen:
 
     ```bash
-    jarvis trading run --mode demo --kapital 50
+    jarvis trading run --mode demo --kapital 50 --strategie 4H/N55/2ATR/trend+technik
     jarvis trading status --mode demo --kapital 50
     ```
 
-    Die Variante muss vorab festgelegt sein; die bisher getesteten Strategien
-    haben keinen Gewinnnachweis. Ein erfolgreicher technischer Selbsttest ist
-    kein Gewinnnachweis.
+    Die gezeigte Variante ist nur ein technisches Beispiel, kein empfohlenes
+    Gewinner-System. Bisher getestete Strategien haben keinen Gewinnnachweis.
+    Ein erfolgreicher technischer Selbsttest ist ebenfalls kein Gewinnnachweis.
 
 **Virtuelles Budget:** 50 EUR insgesamt, davon 20 EUR als lokales aktives
 Handelsbudget und 30 EUR als geschützte Reserve. Der Dienst stoppt neue
