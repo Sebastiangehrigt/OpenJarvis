@@ -111,9 +111,15 @@ def check(mode: Account) -> None:
     from openjarvis.trading import rules
     from openjarvis.trading.bitget import DemoOnlyError
     from openjarvis.trading.models import ExchangeError
+    from openjarvis.trading.preflight import check_demo_account
 
     try:
         ex = mode.exchange()
+        if str(mode) == "demo":
+            check_demo_account(ex)
+            click.echo("DEMO-Bereitschaft: OK (nur gelesen, keine Order)")
+            click.echo("Als Nächstes: selftest --mode demo")
+            return
         account = ex.account()
         click.echo(f"Konto: {account}")
         click.echo(f"USDT je EUR: {ex.eur_usdt()}")
