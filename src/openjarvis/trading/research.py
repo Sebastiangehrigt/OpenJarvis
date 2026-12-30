@@ -11,6 +11,7 @@ import bisect
 import random
 import statistics
 from collections import Counter, defaultdict
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -49,7 +50,7 @@ class Outcome:
     trades: list[dict] = field(default_factory=list)
     skipped: Counter = field(default_factory=Counter)
     wallet: float = 0.0
-    max_drawdown: float = 0.0  # EUR
+    max_drawdown: float = 0.0  # EUR, marked at completed base-bar closes and fills
 
 
 def simulate(
@@ -64,7 +65,13 @@ def simulate(
     fx: float = 1.07,
     coin: random.Random | None = None,
 ) -> Outcome:
-    """Trade signals closing in [start, end). ``coin`` randomises directions."""
+    """Trade signals closing in [start, end). ``coin`` randomises directions.
+
+    Mark equity at each completed base-bar close and actual simulated fill,
+    including an estimate of exit costs. This is not an intrabar tick-level
+    drawdown. Liquidate any remaining position at the last available close
+    at or before the period boundary, never at the next period's open.
+    """
     bars, higher = market.at(tr.step), market.at(_step(tr.higher))
     symbols = tuple(bars)
     origin = market.base[symbols[0]][0][0]
@@ -75,48 +82,78 @@ def simulate(
     out = Outcome(wallet=capital or 0.0)
     peak, pos, blocked = out.wallet, None, -1
 
+    period_end = origin + (end - origin) // market.step * market.step
+    data_end = min(rows[-1][0] + market.step for rows in market.base.values())
+    cutoff = min(period_end, data_end)
+    terminal_reason = "datenende" if data_end < period_end else "zeitraumende"
+    last_checked = origin
+
+    def mark(equity: float) -> None:
+        nonlocal peak
+        peak = max(peak, equity)
+        out.max_drawdown = max(out.max_drawdown, peak - equity)
+
+    def settle(result: tuple[float, int, str]) -> None:
+        nonlocal pos, blocked
+        assert pos is not None
+        price, when, why = result
+        pos["stopped"] = why == "stop"
+        net = _net(pos, price, cost_factor, fx)
+        out.wallet += net
+        out.trades.append(
+            {
+                "symbol": pos["symbol"],
+                "d": pos["d"],
+                "t": pos["t"],
+                "exit_t": when,
+                "why": why,
+                "net": net,
+                "r": net / rules.RISK_EUR,
+                "gross_pct": pos["d"] * (price / pos["entry"] - 1),
+            }
+        )
+        blocked = when // tr.step * tr.step
+        pos = None
+        mark(out.wallet)
+
+    def walk_to(until: int) -> tuple[float, int, str] | None:
+        nonlocal last_checked
+        assert pos is not None
+
+        def mark_close(price: float) -> None:
+            assert pos is not None
+            mark(out.wallet + _net(pos, price, cost_factor, fx))
+
+        result = _walk(pos, market, origin, last_checked, until, mark_close)
+        last_checked = until
+        return result
+
+    def terminal_exit() -> tuple[float, int, str]:
+        assert pos is not None
+        series = market.base[pos["symbol"]]
+        last = (cutoff - origin) // market.step - 1
+        return series[last][4], cutoff, terminal_reason
+
     count = min(len(b) for b in bars.values())
     for j in range(WINDOW, count):
         opened = bars[symbols[0]][j][0]
         now = opened + tr.step
-        if pos is None and not start <= now < end:
+        if pos is None and not start <= now < cutoff:
             continue
         if pos:
-            result = _walk(pos, market, origin, opened, now)
+            result = walk_to(min(now, cutoff))
             if result is None:
-                rows = bars[pos["symbol"]][: j + 1][-tr.exit_n - 1 :]
-                if tr.exit_signal(pos["d"], rows) or now >= end:
-                    k = (now - origin) // market.step
-                    series = market.base[pos["symbol"]]
-                    if k >= len(series):
-                        break
-                    result = (series[k][1], now, "kanal")
-            equity = out.wallet + _net(
-                pos, result[0] if result else bars[pos["symbol"]][j][4], cost_factor, fx
-            )
+                if now >= cutoff:
+                    result = terminal_exit()
+                else:
+                    rows = bars[pos["symbol"]][: j + 1][-tr.exit_n - 1 :]
+                    if tr.exit_signal(pos["d"], rows):
+                        k = (now - origin) // market.step
+                        series = market.base[pos["symbol"]]
+                        result = (series[k][1], now, "kanal")
             if result:
-                price, when, why = result
-                pos["stopped"] = why == "stop"
-                net = _net(pos, price, cost_factor, fx)
-                out.wallet += net
-                equity = out.wallet
-                out.trades.append(
-                    {
-                        "symbol": pos["symbol"],
-                        "d": pos["d"],
-                        "t": pos["t"],
-                        "exit_t": when,
-                        "why": why,
-                        "net": net,
-                        "r": net / rules.RISK_EUR,
-                        "gross_pct": pos["d"] * (price / pos["entry"] - 1),
-                    }
-                )
-                blocked = when // tr.step * tr.step
-                pos = None
-            peak = max(peak, equity)
-            out.max_drawdown = max(out.max_drawdown, peak - equity)
-        if pos or opened <= blocked or not start <= now < end:
+                settle(result)
+        if pos or opened <= blocked or not start <= now < cutoff:
             continue
 
         view = {s: bars[s][j - WINDOW + 2 : j + 1] for s in symbols}
@@ -182,6 +219,14 @@ def simulate(
             "funding": 0,
             "stopped": False,
         }
+        last_checked = now
+        mark(out.wallet + _net(pos, entry, cost_factor, fx))
+
+    # Resampling drops the last incomplete signal bar. Its complete base bars
+    # still belong to the test and can stop or otherwise revalue a position.
+    if pos is not None:
+        result = walk_to(cutoff)
+        settle(result if result is not None else terminal_exit())
     return out
 
 
@@ -192,13 +237,18 @@ def _step(interval: str) -> int:
 
 
 def _walk(
-    pos: dict, market: Market, origin: int, opened: int, now: int
+    pos: dict,
+    market: Market,
+    origin: int,
+    opened: int,
+    now: int,
+    on_close: Callable[[float], None] | None = None,
 ) -> tuple[float, int, str] | None:
-    """Follow the position through the base bars of one signal bar."""
+    """Follow the position through completed base bars, optionally mark equity."""
     d, step = pos["d"], market.step
     series = market.base[pos["symbol"]]
     for k in range((opened - origin) // step, (now - origin) // step):
-        t, o, h, low, _, _ = series[k]
+        t, o, h, low, close, _ = series[k]
         if t % FUNDING_STEP == 0 and t > pos["t"]:
             pos["funding"] += 1
         if d * ((low if d == 1 else h) - pos["stop"]) <= 0:
@@ -206,6 +256,8 @@ def _walk(
             return price, t, "stop"
         if d * ((h if d == 1 else low) - pos["target"]) >= 0:
             return pos["target"], t, "ziel"
+        if on_close is not None:
+            on_close(close)
     return None
 
 
