@@ -160,6 +160,10 @@ class BitgetPublic:
         if code in NOT_FOUND:
             raise OrderNotFound(code)
         if response.status_code != 200 or code != "00000":
+            # Private error bodies may echo keys, passphrases, signatures or
+            # order/account identifiers. Never copy them into logs or CLI output.
+            if headers and "ACCESS-KEY" in headers:
+                raise ExchangeError(f"Demo-API-Fehler (HTTP {response.status_code})")
             message = str(payload.get("msg", ""))[:200]
             raise ExchangeError(f"HTTP {response.status_code} Code {code}: {message}")
         return payload.get("data")
@@ -302,6 +306,11 @@ class BitgetDemo(BitgetPublic):
         if missing:
             raise DemoOnlyError("Umgebungsvariablen fehlen: " + ", ".join(missing))
         return cls(*(os.environ[name] for name in KEY_VARS), **kwargs)
+
+    def selftest_identity(self) -> str:
+        """Local receipt identity, never displayed or transmitted."""
+        data = json.dumps([self.__key, self.__secret, self.__pass]).encode()
+        return hashlib.sha256(data).hexdigest()
 
     def __repr__(self) -> str:
         return "<BitgetDemo>"
