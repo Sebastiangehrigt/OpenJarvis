@@ -21,14 +21,20 @@ class Account(str):
     def directory(self) -> Path:
         from openjarvis.core.config import DEFAULT_CONFIG_DIR
 
-        name = self if self.capital is None else f"{self}-{self.capital:g}"
+        # Demo always uses one journal, also for the explicit 50-EUR label.
+        name = (
+            self if self == "demo" or self.capital is None else f"{self}-{self.capital:g}"
+        )
         return Path(DEFAULT_CONFIG_DIR) / "trading" / name
 
     def store(self):
         from openjarvis.trading.rules import BUDGET_EUR
         from openjarvis.trading.store import Store
 
-        return Store(self.directory, self.capital or BUDGET_EUR)
+        # The 50-EUR demo total is 20 EUR tradable plus 30 EUR protected.
+        # Never reset the demo wallet or create a separate ledger for the label.
+        budget = BUDGET_EUR if self == "demo" else self.capital or BUDGET_EUR
+        return Store(self.directory, budget)
 
     def exchange(self):
         from openjarvis.trading.service import make_exchange
@@ -59,12 +65,12 @@ def mode_option(command):
     @click.option(
         "--kapital",
         type=click.FloatRange(35, 10_000),
-        help="Virtuelles Kapital in EUR, nur paper. Ohne Angabe: 20 EUR Budget.",
+        help="Virtuelles Kapital in EUR. Demo: nur 50 (20 handelbar, 30 Reserve).",
     )
     @functools.wraps(command)
     def wrapper(mode: str, kapital: float | None, **kwargs):
-        if kapital is not None and mode != "paper":
-            raise click.UsageError("--kapital gilt nur für --mode paper.")
+        if mode == "demo" and kapital not in (None, 50.0):
+            raise click.UsageError("Demo erlaubt nur 50 EUR (20 handelbar, 30 Reserve).")
         account = Account(mode)
         account.capital = kapital
         return command(mode=account, **kwargs)
@@ -164,7 +170,16 @@ def status(mode: Account) -> None:
     trades = store.trades()
     click.echo(f"Status:    {store.status}  {store.get('lock_reason') or ''}")
     click.echo(f"Dienst:    {health(store)[1]}")
-    click.echo(f"Budget:    {store.get('wallet_eur'):.2f} EUR (Spielgeld)")
+    wallet = store.get("wallet_eur")
+    if str(mode) == "demo":
+        from openjarvis.trading.rules import RESERVE_EUR
+
+        click.echo(f"Gesamt:    {wallet + RESERVE_EUR:.2f} EUR (virtuell)")
+        click.echo(
+            f"Budget:    {wallet:.2f} EUR (Spielgeld, ohne {RESERVE_EUR:g} EUR Reserve)"
+        )
+    else:
+        click.echo(f"Budget:    {wallet:.2f} EUR (Spielgeld)")
     click.echo(f"Position:  {store.get('position') or 'keine'}")
     click.echo(f"Ungeklärt: {len(store.unresolved())} Orders")
     click.echo(
