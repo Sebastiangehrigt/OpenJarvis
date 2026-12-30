@@ -65,7 +65,6 @@ PRIVATE_PATHS = frozenset(
         ("GET", "/api/v3/account/info"),
         ("GET", "/api/v3/account/settings"),
         ("GET", "/api/v3/account/assets"),
-        ("POST", "/api/v3/account/set-leverage"),
         ("GET", "/api/v3/position/current-position"),
         ("GET", "/api/v3/position/history-position"),
         ("GET", "/api/v3/trade/order-info"),
@@ -375,16 +374,7 @@ class BitgetDemo(BitgetPublic):
         return Decimal(0)
 
     def set_leverage(self, symbol: str, leverage: int) -> None:
-        self._private(
-            "POST",
-            "/api/v3/account/set-leverage",
-            {
-                "category": CATEGORY,
-                "symbol": symbol,
-                "leverage": str(leverage),
-                "marginMode": "isolated",
-            },
-        )
+        raise DemoOnlyError("Demo-Hebel ausschließlich im Bitget-Demo-Konto einstellen")
 
     # -- reads --------------------------------------------------------------
     @staticmethod
