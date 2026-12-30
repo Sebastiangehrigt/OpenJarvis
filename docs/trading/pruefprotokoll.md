@@ -56,3 +56,10 @@ Einstieg zur Eröffnung der Folgekerze. Stop vor Ziel in derselben Kerze.
 
 Eine Position, isoliert 2x, höchstens 0,25 EUR geplanter Verlust, 30 EUR Reserve,
 Mindestorder, SL/TP an der Börse, Notabschaltung, kein Echtgeldmodus.
+
+## Eintrag 1: Auswahl (30.12.2026, vor der Auswertung von 2025)
+
+Gewählt nach Regel 1–3: **`4H/N55/2ATR/trend+technik`**. Alle 24 Ergebnisse stehen in
+`auswahl-2022-2024.json`. Alle zwölf 4h-Varianten waren 2022–2023 positiv, von den
+zwölf 1h-Varianten war keine in beiden Zeiträumen überzeugend. Die gewählte Variante
+hat nur 74 Trades und t-Werte um 0,5: ein Hinweis, kein Nachweis.
