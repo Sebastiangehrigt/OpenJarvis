@@ -40,6 +40,36 @@ Der bisherige Paper-Zustand bleibt unverändert. Demo erlaubt keine Experimente.
 Neue Strategien und die Entscheidung über Gewinnfähigkeit folgen den
 [Lern- und Prüfregeln](../trading/lern-und-pruefregeln.md).
 
+## Aktueller Marktbericht für die eigene Prüfung (nur lesen)
+
+```bash
+jarvis trading analyze --symbol BTCUSDT
+```
+
+Auch `ETHUSDT` und `SOLUSDT` sind unterstützt. Der einmalige Bericht
+nutzt aktuelle öffentliche **USDT-Futures-Daten des echten Markts**;
+er benötigt weder einen Bitget-Zugang noch API-Schlüssel, Geld oder ein
+KI-Modell. Er zeigt Zeitstempel in UTC, letzten Kurs, Bid/Ask, Spread,
+24-Stunden-Tickervolumen, Volumen der letzten geschlossenen 5-Minuten-Kerze,
+Funding und die Indikatoren der geschlossenen 4-Stunden-/Tageskerzen.
+Die Daten stammen aus den offiziellen [öffentlichen Bitget-Marktdaten](https://www.bitget.com/docs/catalog/market/market-data)
+und [Funding-Daten](https://www.bitget.com/docs/catalog/market/derivatives).
+
+Die Referenzregel und ihre Zusatzchecks werden nur als beobachtbares
+Regelverhalten ausgewertet. Das Ergebnis enthält immer
+`KEINE HANDELSFREIGABE`, denn die historische Prüfserie zeigte nach Kosten
+Verluste. Selbst ein positives Regelsignal belegt keinen Gewinnvorteil.
+Bei fehlenden, widersprüchlichen oder zu alten Marktdaten bricht der Befehl
+mit Exit-Code 1 ab und gibt keinen unvollständigen Bericht aus.
+
+Der Bericht prüft keinen Kontostand oder persönliche Positionen und
+errechnet weder Ordergröße noch Ein- oder Ausstiegspreis. Er kann keinen
+Handelsauftrag öffnen, schließen, übertragen oder ausführen. Er importiert
+keinen Konto-Client und nimmt keine Konto- oder Hebeländerungen vor.
+Eine eventuelle Entscheidung und Eingabe in der offiziellen Bitget-
+Oberfläche muss der Nutzer selbst vornehmen. Der Demo-Zugang und dessen
+Selbsttest bleiben davon getrennt.
+
 ## Bitget Demo einrichten
 
 1. Bei Bitget in den Demo-Modus wechseln und dort einen **Demo-API-Schlüssel**
