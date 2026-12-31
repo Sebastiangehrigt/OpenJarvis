@@ -39,6 +39,7 @@ from openjarvis.trading.models import (
     OrderNotFound,
     Position,
     Protection,
+    PublicTicker,
     Quote,
 )
 from openjarvis.trading.rules import Row
@@ -222,6 +223,39 @@ class BitgetPublic:
 
     def quote(self, symbol: str) -> Quote:
         return self._quote(CATEGORY, symbol)
+
+    def public_ticker(self, symbol: str) -> PublicTicker:
+        """Real-market ticker from the public endpoint; no authentication."""
+        row = self._single(
+            self._public(
+                "tickers", real_market=True, category=CATEGORY, symbol=symbol
+            ),
+            symbol,
+        )
+        try:
+            if row["category"] != CATEGORY:
+                raise ExchangeError("Ticker aus falscher Produktkategorie")
+            ticker = PublicTicker(
+                _dec(row["lastPrice"]),
+                _dec(row["bid1Price"]),
+                _dec(row["ask1Price"]),
+                _dec(row["volume24h"]),
+                _dec(row["turnover24h"]),
+                int(row["ts"]),
+            )
+        except (KeyError, TypeError, ValueError):
+            raise ExchangeError("Unvollständiger öffentlicher Ticker") from None
+        if not (
+            ticker.last > 0
+            and 0 < ticker.bid <= ticker.ask
+            and ticker.volume_24h >= 0
+            and ticker.turnover_24h >= 0
+        ):
+            raise ExchangeError("Unplausibler öffentlicher Ticker")
+        age = self.now_ms() - ticker.ts
+        if not -1000 <= age <= 15_000:
+            raise ExchangeError("Veralteter oder zukünftiger öffentlicher Ticker")
+        return ticker
 
     def eur_usdt(self) -> Decimal:
         """USDT per EUR from Bitget's USDT/EUR spot market, cautious side."""
