@@ -64,7 +64,7 @@ mit Exit-Code 1 ab und gibt keinen unvollständigen Bericht aus.
 
 Der Bericht prüft keinen Kontostand oder persönliche Positionen und
 errechnet weder Ordergröße noch Ein- oder Ausstiegspreis. Er kann keinen
-Handelsauftrag öffnen, schließen, übertragen oder ausführen. Er importiert
+Handelsauftrag öffnen, schließen, übertragen oder ausführen. Er instanziiert
 keinen Konto-Client und nimmt keine Konto- oder Hebeländerungen vor.
 Eine eventuelle Entscheidung und Eingabe in der offiziellen Bitget-
 Oberfläche muss der Nutzer selbst vornehmen. Der Demo-Zugang und dessen
