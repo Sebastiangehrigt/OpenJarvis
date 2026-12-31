@@ -1,0 +1,6 @@
+# Versions verified in the standalone app's local test environment.
+fastapi==0.141.1
+starlette==1.6.0
+pydantic==2.13.4
+httpx==0.28.1
+uvicorn==0.52.1
