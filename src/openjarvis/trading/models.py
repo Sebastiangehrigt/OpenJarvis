@@ -46,6 +46,18 @@ class Quote:
 
 
 @dataclass(frozen=True)
+class PublicTicker:
+    """Unauthenticated real-market ticker, not a quote for a user's order."""
+
+    last: Decimal
+    bid: Decimal
+    ask: Decimal
+    volume_24h: Decimal
+    turnover_24h: Decimal
+    ts: int
+
+
+@dataclass(frozen=True)
 class Funding:
     rate: float
     next_ts: int
