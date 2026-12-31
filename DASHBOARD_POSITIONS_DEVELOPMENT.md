@@ -49,6 +49,21 @@ Without Bitget credentials, a properly authenticated dashboard gets
 disable the integration and revoke only its separate Bitget and dashboard keys
 through their respective owner-authorized account interfaces.
 
+### Required runtime isolation check before adding private secrets
+
+Endpoint authentication does not isolate a secret from other tools running
+inside the same server process/container. The existing `shell_exec` tool can
+pass named environment variables through to shell subprocesses; arbitrary code
+or filesystem access may also escape a simple environment filter. Before
+adding either dashboard or exchange credentials in production, verify the
+actual agent/tool permissions and isolation, including shell, subprocess,
+process environment and filesystem access, and confirm those tools cannot read,
+forward or log the new secrets or private position data. A text-denylist alone
+is not sufficient. If the existing deployment cannot demonstrate that
+isolation, leave the feature unconfigured and use the read-only design branch
+for non-production tests only. Do not remove unrelated agent capabilities or
+create a paid separate service without approval.
+
 ## Interface
 
 `GET /dashboard-positions/v1/positions` with the scoped Bearer header and
