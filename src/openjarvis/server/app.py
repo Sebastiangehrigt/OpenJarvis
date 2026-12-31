@@ -525,6 +525,27 @@ def create_app(
             # require the distinct full server key. No wildcard permissions.
             _origins = list(dict.fromkeys([*_origins, inbox_origin]))
 
+    # Optional read-only financial dashboard, separately scoped from inbox/admin.
+    from openjarvis.server.dashboard_positions import (
+        create_router as create_positions_router,
+    )
+    from openjarvis.server.dashboard_positions import credentials_from_env
+    from openjarvis.server.dashboard_positions import (
+        settings_from_env as positions_settings,
+    )
+
+    positions_config = positions_settings(api_key)
+    if positions_config is not None:
+        positions_origin, positions_key = positions_config
+        app.include_router(
+            create_positions_router(
+                positions_origin,
+                positions_key,
+                credentials=credentials_from_env(),
+            )
+        )
+        _origins = list(dict.fromkeys([*_origins, positions_origin]))
+
     # Restore SendBlue channel bindings from database on startup
     _restore_sendblue_bindings(app)
 
