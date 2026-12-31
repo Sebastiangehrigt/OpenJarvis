@@ -104,6 +104,30 @@ def trading() -> None:
 
 
 @trading.command()
+@click.option(
+    "--symbol",
+    required=True,
+    type=click.Choice(["BTCUSDT", "ETHUSDT", "SOLUSDT"], case_sensitive=False),
+    help="Nur öffentliche Marktdaten dieses Symbols analysieren.",
+)
+def analyze(symbol: str) -> None:
+    """Aktuelles Marktbild, ohne Konto, Geheimnisse oder Handelsfreigabe."""
+    from openjarvis.trading.manual_analysis import public_market_review
+
+    try:
+        # Construct the entire report before printing anything. Unreadable or
+        # stale data must never leave a partial decision on the console.
+        result = public_market_review(symbol.upper())
+        report = json.dumps(result, indent=2, ensure_ascii=False, allow_nan=False)
+    except Exception as exc:  # noqa: BLE001 - malformed market data must fail closed
+        raise click.ClickException(
+            f"KEINE HANDELSFREIGABE: Marktdaten nicht verifizierbar "
+            f"({type(exc).__name__})."
+        ) from None
+    click.echo(report)
+
+
+@trading.command()
 @mode_option
 @click.option("--ohne-filter", is_flag=True, help="Nur die Originalregeln handeln.")
 @click.option(
